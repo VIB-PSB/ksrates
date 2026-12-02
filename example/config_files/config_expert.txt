@@ -9,6 +9,8 @@ min_gapfree_columns = 0
 big_family_size = 100
 min_gapfree_columns_big_family = 0
 preserve_ks_tmp_files = no
+ortholog_blast_mode = reciprocal
+blast_mask_low_complexity = no
 
 # ---- Ks distributions and plots ----
 plot_adjustment_arrows = yes

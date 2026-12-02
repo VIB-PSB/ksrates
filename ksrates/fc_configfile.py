@@ -974,6 +974,59 @@ class Configuration:
         return self._get_non_negative_int_expert_field("min_gapfree_columns_big_family", 0)
 
 
+    def _get_choice_expert_field(self, field, choices, default):
+        """
+        Reads an expert configuration field that has to be one of a few words.
+
+        :param field: name of the field in the EXPERT PARAMETERS section
+        :param choices: accepted values (lower case)
+        :param default: value used if the field is missing or invalid
+        :return: the value, lower case
+        """
+        if self.expert_config is None:
+            return default
+        try:
+            value = self.expert_config.get("EXPERT PARAMETERS", field).strip().lower()
+        except Exception:
+            return default
+        if value not in choices:
+            logging.warning(f'Unrecognized field in expert configuration file [{field} = {value}]. Please choose between {", ".join(choices)}. Default choice will be applied [{default}]')
+            return default
+        return value
+
+
+    def get_ortholog_blast_mode(self):
+        """
+        Gets how the all-versus-all Blastp of an ortholog species pair is run.
+
+        1) "reciprocal" (default): two Blastp runs, species 1 vs. species 2 and species 2 vs. species 1. It skips
+        the within-species searches, which makes the Blastp about 2 times faster for two species of equal size and more
+        when one species has many more or longer sequences. The e-values are computed on the database of one species
+        instead of both, so a few hits near the e-value cut-off and a few reciprocal best hits can differ from "combined".
+        2) "combined" (as in the original wgd, and the only mode up to ksrates 2.2.0): the sequences of both species are the
+        query and the database of a single Blastp, so the search also compares each species with itself, although only
+        the hits between the two species are used for the reciprocal best hits.
+
+        :return: "combined" or "reciprocal"
+        """
+        return self._get_choice_expert_field("ortholog_blast_mode", ("combined", "reciprocal"), "reciprocal")
+
+
+    def get_blast_mask_low_complexity(self):
+        """
+        Checks whether Blastp masks the low-complexity regions of the query sequences (SEG filter, "-seg yes").
+
+        Blastp does not mask them by default. Long low-complexity stretches produce very many weak hits and can
+        make a Blastp more time-consuming. Masking only affects the search: the alignments used for the Ks
+        estimates are made later on the full sequences. Applies to the paralog and the ortholog Blastp.
+
+        The low-complexity mask was not available until version 2.2.0 included.
+
+        :return: boolean for masking (True) or not (False, default)
+        """
+        return self._get_choice_expert_field("blast_mask_low_complexity", ("yes", "no"), "no") == "yes"
+
+
     def get_num_reciprocal_retention_gfs(self, reciprocal_retention):
         """
         Gets the number of ranked reciprocally retained gene families to be considered out of the total ranked 9178 ones.
