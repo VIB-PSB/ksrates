@@ -593,7 +593,7 @@ def ks_paralogs_rec_ret(species_name, cds_fasta, latin_name, custom_recret_gfs, 
 
 def ks_orthologs(species1, species2, cds_fasta1, cds_fasta2, base_dir='.', eval_cutoff=1e-10, aligner='muscle',
                  codeml='codeml', codeml_times=1, n_threads=1, overwrite=False, preserve=False, logging_level="INFO",
-                 blast_mode="reciprocal", mask_low_complexity=False):
+                 blast_mode="two_way", mask_low_complexity=False):
     """
     Modified from wgd_cli.py
 
@@ -610,7 +610,7 @@ def ks_orthologs(species1, species2, cds_fasta1, cds_fasta2, base_dir='.', eval_
     :param n_threads: number of threads to use
     :param overwrite: overwrite existing results
     :param blast_mode: "combined" (one Blastp with both species as query and database, as in the original wgd) or
-           "reciprocal" (species 1 against species 2 and species 2 against species 1, without the within-species searches)
+           "two_way" (species 1 against species 2 and species 2 against species 1, without the within-species searches)
     :param mask_low_complexity: mask the low-complexity regions of the queries in the Blastp (SEG filter)
     :return: nothing
     """
@@ -818,7 +818,7 @@ def all_v_all_blast_2ways(species1, species2, protein_seq_dict1, protein_seq_dic
     """
     Perform two all-versus-all Blastp of 1) protein_seq_dict1 against
     protein_seq_dict2 and 2) protein_seq_dict2 against protein_seq_dict1,
-    i.e. a reciprocal Blastp. Concatenate the results into output_file.
+    i.e. a two-way Blastp. Concatenate the results into output_file.
 
     :param species1: name or ID of the first species, used in output file names
     :param species2: name or ID of the second species, used in output file names

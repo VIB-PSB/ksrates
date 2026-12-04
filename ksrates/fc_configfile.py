@@ -999,7 +999,7 @@ class Configuration:
         """
         Gets how the all-versus-all Blastp of an ortholog species pair is run.
 
-        1) "reciprocal" (default): two Blastp runs, species 1 vs. species 2 and species 2 vs. species 1. It skips
+        1) "two_way" (default): two Blastp runs, species 1 vs. species 2 and species 2 vs. species 1. It skips
         the within-species searches, which makes the Blastp about 2 times faster for two species of equal size and more
         when one species has many more or longer sequences. The e-values are computed on the database of one species
         instead of both, so a few hits near the e-value cut-off and a few reciprocal best hits can differ from "combined".
@@ -1007,9 +1007,9 @@ class Configuration:
         query and the database of a single Blastp, so the search also compares each species with itself, although only
         the hits between the two species are used for the reciprocal best hits.
 
-        :return: "combined" or "reciprocal"
+        :return: "combined" or "two_way"
         """
-        return self._get_choice_expert_field("ortholog_blast_mode", ("combined", "reciprocal"), "reciprocal")
+        return self._get_choice_expert_field("ortholog_blast_mode", ("combined", "two_way"), "two_way")
 
 
     def get_blast_mask_low_complexity(self):

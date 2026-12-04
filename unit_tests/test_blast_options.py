@@ -1,6 +1,6 @@
 """
 Unit tests for the Blastp options of the expert configuration: ortholog_blast_mode (one combined Blastp or two
-reciprocal ones for an ortholog pair) and blast_mask_low_complexity (SEG filter). Blastp itself is not run: the
+two-way ones for an ortholog pair) and blast_mask_low_complexity (SEG filter). Blastp itself is not run: the
 calls are recorded.
 
 Run with: python -m pytest unit_tests/test_blast_options.py
@@ -34,12 +34,12 @@ class ExpertFieldsTest(unittest.TestCase):
 
     def test_defaults_without_expert_configuration(self):
         config = configuration(None)
-        self.assertEqual(config.get_ortholog_blast_mode(), "reciprocal")
+        self.assertEqual(config.get_ortholog_blast_mode(), "two_way")
         self.assertFalse(config.get_blast_mask_low_complexity())
 
     def test_defaults_when_the_fields_are_missing(self):
         config = configuration("[EXPERT PARAMETERS]\nmax_gene_family_size = 200\n")
-        self.assertEqual(config.get_ortholog_blast_mode(), "reciprocal")
+        self.assertEqual(config.get_ortholog_blast_mode(), "two_way")
         self.assertFalse(config.get_blast_mask_low_complexity())
 
     def test_values_are_read(self):
@@ -50,7 +50,7 @@ class ExpertFieldsTest(unittest.TestCase):
     def test_invalid_values_give_the_default(self):
         config = configuration("[EXPERT PARAMETERS]\northolog_blast_mode = 2ways\nblast_mask_low_complexity = maybe\n")
         with self.assertLogs(level="WARNING"):
-            self.assertEqual(config.get_ortholog_blast_mode(), "reciprocal")
+            self.assertEqual(config.get_ortholog_blast_mode(), "two_way")
         with self.assertLogs(level="WARNING"):
             self.assertFalse(config.get_blast_mask_low_complexity())
 
@@ -100,7 +100,7 @@ class OrthologBlastModeTest(unittest.TestCase):
         both = ["spA|a1", "spA|a2", "spB|b1"]
         self.assertEqual(self.searches(fc_wgd.all_v_all_blast_1way), [(both, both)])
 
-    def test_reciprocal_searches_each_species_against_the_other_only(self):
+    def test_two_way_searches_each_species_against_the_other_only(self):
         self.assertEqual(self.searches(fc_wgd.all_v_all_blast_2ways),
                          [(["spA|a1", "spA|a2"], ["spB|b1"]), (["spB|b1"], ["spA|a1", "spA|a2"])])
 
