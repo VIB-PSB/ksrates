@@ -38,13 +38,19 @@ def wgd_orthologs(config_file, expert_config_file, species_one, species_two, n_t
         os.makedirs(ortholog_dists_dir, exist_ok=True)
         
     preserve = config.get_preserve_ks_tmp_files()
+    blast_mode = config.get_ortholog_blast_mode()
+    mask_low_complexity = config.get_blast_mask_low_complexity()
+    logging.info(f" - Blastp: running {blast_mode} mode")
+    if mask_low_complexity:
+        logging.info(" - Blastp: low-complexity regions masked")
 
     # -----------------------------------------------------------------------------
 
     # ESTIMATING ORTHOLOG Ks VALUES
     logging.info("Running wgd ortholog Ks pipeline...")
     fc_wgd.ks_orthologs(species1, species2, species1_fasta_file, species2_fasta_file, base_dir=ortholog_dists_dir,
-                        n_threads=n_threads, logging_level=logging_level, preserve=preserve)
+                        n_threads=n_threads, logging_level=logging_level, preserve=preserve, blast_mode=blast_mode,
+                        mask_low_complexity=mask_low_complexity)
 
     logging.info(datetime.datetime.today().ctime())
     logging.info("Done")
