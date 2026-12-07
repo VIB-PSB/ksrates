@@ -18,6 +18,9 @@ def wgd_paralogs(config_file, expert_config_file, n_threads, custom_recret_gfs, 
     logging_level = init_logging(f"Paralog wgd analysis for species [{species}]", config.get_logging_level())
     logging.info("Loading parameters and input files")
     preserve = config.get_preserve_ks_tmp_files()
+    mask_low_complexity = config.get_blast_mask_low_complexity()
+    if mask_low_complexity:
+        logging.info(" - Blastp: low-complexity regions masked")
 
     latin_name = config.get_latin_names()[species]
     max_gene_family_size = config.get_max_gene_family_size()
@@ -113,7 +116,8 @@ def wgd_paralogs(config_file, expert_config_file, n_threads, custom_recret_gfs, 
         logging.info("Running wgd whole-paranome Ks pipeline...")
         fc_wgd.ks_paralogs(species, species_fasta_file, max_gene_family_size=max_gene_family_size,
                         base_dir=paralog_dists_dir, n_threads=n_threads, logging_level=logging_level,
-                        preserve=preserve, skip_rule=skip_rule)
+                        preserve=preserve, skip_rule=skip_rule,
+                        mask_low_complexity=mask_low_complexity)
         logging.info(datetime.datetime.today().ctime())
         logging.info("")
 

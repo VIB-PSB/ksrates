@@ -45,7 +45,7 @@ _TMP_OF = '{}.of_tmp'
 def ks_paralogs(species_name, cds_fasta, base_dir='.', eval_cutoff=1e-10, inflation_factor=2.0, aligner='muscle',
                 min_msa_length=100, codeml='codeml', codeml_times=1, pairwise=False, preserve=False,
                 max_gene_family_size=200, weighting_method='fasttree', n_threads=1, overwrite=False, logging_level="INFO",
-                skip_rule=None):
+                skip_rule=None, mask_low_complexity=False):
     """
     Modified from wgd_cli.py
 
@@ -66,6 +66,7 @@ def ks_paralogs(species_name, cds_fasta, base_dir='.', eval_cutoff=1e-10, inflat
     :param weighting_method: weighting method (fasttree, phyml or alc)
     :param n_threads: number of threads to use
     :param overwrite: overwrite existing results
+    :param mask_low_complexity: mask the low-complexity regions of the queries in the Blastp (SEG filter)
     :return: nothing
     """
 
@@ -198,7 +199,7 @@ def ks_paralogs(species_name, cds_fasta, base_dir='.', eval_cutoff=1e-10, inflat
         # start the blast
         logging.info('Performing all versus all Blastp (this might take a while)...')
         all_v_all_blast(query, db, output_dir, output_file=output_blast_file, eval_cutoff=eval_cutoff,
-                        n_threads=n_threads)
+                        n_threads=n_threads, mask_low_complexity=mask_low_complexity)
 
         # remove temporary files
         logging.info('Removing BLAST tmp directory')
@@ -591,7 +592,8 @@ def ks_paralogs_rec_ret(species_name, cds_fasta, latin_name, custom_recret_gfs, 
 
 
 def ks_orthologs(species1, species2, cds_fasta1, cds_fasta2, base_dir='.', eval_cutoff=1e-10, aligner='muscle',
-                 codeml='codeml', codeml_times=1, n_threads=1, overwrite=False, preserve=False, logging_level="INFO"):
+                 codeml='codeml', codeml_times=1, n_threads=1, overwrite=False, preserve=False, logging_level="INFO",
+                 blast_mode="two_way", mask_low_complexity=False):
     """
     Modified from wgd_cli.py
 
@@ -607,6 +609,9 @@ def ks_orthologs(species1, species2, cds_fasta1, cds_fasta2, base_dir='.', eval_
     :param codeml_times: number of times to iteratively perform codeml ML estimation of Ks
     :param n_threads: number of threads to use
     :param overwrite: overwrite existing results
+    :param blast_mode: "combined" (one Blastp with both species as query and database, as in the original wgd) or
+           "two_way" (species 1 against species 2 and species 2 against species 1, without the within-species searches)
+    :param mask_low_complexity: mask the low-complexity regions of the queries in the Blastp (SEG filter)
     :return: nothing
     """
 
@@ -720,10 +725,14 @@ def ks_orthologs(species1, species2, cds_fasta1, cds_fasta2, base_dir='.', eval_
         if not os.path.exists(tmp_blast_orthologs):
             os.mkdir(tmp_blast_orthologs)
 
-        all_v_all_blast_1way(species1, species2, protein_sequences1, protein_sequences2, tmp_blast_orthologs, output_dir,
-                             output_blast_file, eval_cutoff, n_threads)
-        # all_v_all_blast_2ways(species1, species2, protein_sequences1, protein_sequences2, tmp_blast_orthologs, 
-        #                       output_dir, output_blast_file, eval_cutoff, n_threads)
+        # Run one Blastp with both species as query and database, i.e. including useless within-species searches
+        if blast_mode == "combined":
+            all_v_all_blast_1way(species1, species2, protein_sequences1, protein_sequences2, tmp_blast_orthologs, output_dir,
+                                 output_blast_file, eval_cutoff, n_threads, mask_low_complexity)
+        # Run two Blastp: 1) speciesA vs. speciesB and 2) speciesB vs. speciesA, without within-species searches
+        else:
+            all_v_all_blast_2ways(species1, species2, protein_sequences1, protein_sequences2, tmp_blast_orthologs,
+                                  output_dir, output_blast_file, eval_cutoff, n_threads, mask_low_complexity)
 
         # remove temporary files
         logging.info('Removing BLAST tmp directory')
@@ -772,7 +781,7 @@ def ks_orthologs(species1, species2, cds_fasta1, cds_fasta2, base_dir='.', eval_
 
 
 def all_v_all_blast_1way(species1, species2, protein_seq_dict1, protein_seq_dict2, tmp_dir, output_dir, output_file,
-                         eval_cutoff, n_threads):
+                         eval_cutoff, n_threads, mask_low_complexity=False):
     """
     Perform an all-versus-all Blastp of protein_seq_dict1 + protein_seq_dict2 as
     query against protein_seq_dict1 + protein_seq_dict2 as database.
@@ -800,15 +809,16 @@ def all_v_all_blast_1way(species1, species2, protein_seq_dict1, protein_seq_dict
 
     # start the blast
     logging.info('Performing all versus all Blastp (this might take a while)...')
-    all_v_all_blast(query, db, output_dir, output_file=output_file, eval_cutoff=eval_cutoff, n_threads=n_threads)
+    all_v_all_blast(query, db, output_dir, output_file=output_file, eval_cutoff=eval_cutoff, n_threads=n_threads,
+                    mask_low_complexity=mask_low_complexity)
 
 
 def all_v_all_blast_2ways(species1, species2, protein_seq_dict1, protein_seq_dict2, tmp_dir, output_dir, output_file,
-                          eval_cutoff, n_threads):
+                          eval_cutoff, n_threads, mask_low_complexity=False):
     """
     Perform two all-versus-all Blastp of 1) protein_seq_dict1 against
     protein_seq_dict2 and 2) protein_seq_dict2 against protein_seq_dict1,
-    i.e. a reciprocal Blastp. Concatenate the results into output_file.
+    i.e. a two-way Blastp. Concatenate the results into output_file.
 
     :param species1: name or ID of the first species, used in output file names
     :param species2: name or ID of the second species, used in output file names
@@ -830,19 +840,20 @@ def all_v_all_blast_2ways(species1, species2, protein_seq_dict1, protein_seq_dic
     logging.info(f'Performing 1st all versus all Blastp {species1} - {species2} (this might take a while)...')
     output_blast_file_tmp12 = os.path.join(tmp_dir, f'{species1}_{species2}.blast.tsv')
     all_v_all_blast(protein_fasta1, protein_fasta2, tmp_dir, output_file=output_blast_file_tmp12,
-                    eval_cutoff=eval_cutoff, n_threads=n_threads)
+                    eval_cutoff=eval_cutoff, n_threads=n_threads, mask_low_complexity=mask_low_complexity)
     # do the 2nd blast
     logging.info('-')
     logging.info(f'Performing 2nd all versus all Blastp {species2} - {species1} (this might take a while)...')
     output_blast_file_tmp21 = os.path.join(tmp_dir, f'{species2}_{species1}.blast.tsv')
     all_v_all_blast(protein_fasta2, protein_fasta1, tmp_dir, output_file=output_blast_file_tmp21,
-                    eval_cutoff=eval_cutoff, n_threads=n_threads)
+                    eval_cutoff=eval_cutoff, n_threads=n_threads, mask_low_complexity=mask_low_complexity)
     # concatenate two blast results file
     logging.info('Concatenating results')
     concat_files(output_blast_file_tmp12, output_blast_file_tmp21, os.path.join(output_dir, output_file))
 
 
-def all_v_all_blast(query, db, output_directory='./', output_file='blast.tsv', eval_cutoff=1e-10, n_threads=1):
+def all_v_all_blast(query, db, output_directory='./', output_file='blast.tsv', eval_cutoff=1e-10, n_threads=1,
+                    mask_low_complexity=False):
     """
     Modified from wgd/blast_mcl.py
 
@@ -854,6 +865,8 @@ def all_v_all_blast(query, db, output_directory='./', output_file='blast.tsv', e
     :param output_file: output file name
     :param eval_cutoff: e-value cut-off
     :param n_threads: number of threads to use for blastp
+    :param mask_low_complexity: mask the low-complexity regions of the queries (SEG filter, "-seg yes"); blastp does
+           not mask them by default
     :return: blast file path
     """
     logging.info("Making Blastdb")
@@ -877,6 +890,8 @@ def all_v_all_blast(query, db, output_directory='./', output_file='blast.tsv', e
     logging.info("Running Blastp")
     command = ['blastp', '-db', db, '-query', query, '-evalue', str(eval_cutoff), '-outfmt', '6',
                '-num_threads', str(n_threads), '-out', os.path.join(output_directory, output_file)]
+    if mask_low_complexity:
+        command += ['-seg', 'yes']
     logging.info(' '.join(command))
     try:
         sp = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8', check=True)

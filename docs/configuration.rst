@@ -242,6 +242,8 @@ The following can be used as a template (default values)::
     big_family_size = 100
     min_gapfree_columns_big_family = 0
     preserve_ks_tmp_files = no
+    ortholog_blast_mode = two_way
+    blast_mask_low_complexity = no
 
     # ---- Ks distributions and plots ----
     plot_adjustment_arrows = no
@@ -271,6 +273,8 @@ The following can be used as a template (default values)::
 * **big_family_size**: number of genes from which a gene family is considered big for the parameter *min_gapfree_columns_big_family*. [Default: 100]
 * **min_gapfree_columns_big_family**: like *min_gapfree_columns*, but only for the families with at least *big_family_size* genes, which have very many gene pairs and can keep codeml busy for days. Recommended value: 4, which skips the big families with 3 columns or fewer. [Default: 0, no family is skipped]
 * **preserve_ks_tmp_files**: whether to preserve or not the intermediate files generated during the paralogs *K*:sub:`S` and ortholog *K*:sub:`S` pipelines (options: "yes" and "no"). [Default: "no"]
+* **ortholog_blast_mode**: how the all-versus-all Blastp of an ortholog species pair is run (options: "two_way" and "combined"). "combined" runs one Blastp, species 1+2 against species 1+2, so it also spends time on within-species hits that are ignored when finding the reciprocal best hits; it is the only mode up to ksrates 2.2.0 included. "two_way" skips these by running two Blastp searches, species 1 against species 2 and species 2 against species 1, which is at least two times faster. Since the e-values are then computed on the database of one species instead of both, a few reciprocal best hits can differ between the two modes, but the ortholog *K*:sub:`S` peak is practically unchanged. [Default: "two_way"]
+* **blast_mask_low_complexity**: whether the all-versus-all Blastp of the paralog and ortholog *K*:sub:`S` pipelines ignores the low-complexity regions of the query sequences (SEG filter) while searching for homologs (options: "yes" and "no"). Long low-complexity stretches produce very many weak hits and can make a Blastp quite time-consuming. [Default: "no"]
 * **plot_adjustment_arrows**: flag to toggle the plotting of rate-adjustment arrows below the adjusted mixed paralog--ortholog *K*:sub:`S` plot. These arrows start from the original unadjusted ortholog divergence *K*:sub:`S` estimate and end on the rate-adjusted estimate (options: "yes" and "no"). [Default: "no"]
 * **distribution_peak_estimate**: the statistical method used to obtain a single ortholog *K*:sub:`S` estimate for the divergence time of a species pair from its ortholog distribution or to obtain a single paralog *K*:sub:`S` estimate from an anchor *K*:sub:`S` cluster or from lognormal components in mixture models (options: "mode" or "median"). [Default: "mode"]
 * **kde_bandwidth_modifier**: modifier to adjust the fitting of the KDE curve on the underlying whole-paranome or anchor *K*:sub:`S` distribution. The KDE Scott's factor internally computed by SciPy tends to produce an overly smooth KDE curve, especially with steep WGD peaks, and therefore it is reduced by multiplying it by a modifier. Decreasing the modifier leads to tighter fits, increasing it leads to smoother fits, and setting it to 1 gives the default KDE factor. Note that a too small factor is likely to take into account data noise. [Default: 0.4]
