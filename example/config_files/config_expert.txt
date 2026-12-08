@@ -14,6 +14,7 @@ blast_mask_low_complexity = no
 
 # ---- Ks distributions and plots ----
 plot_adjustment_arrows = yes
+ks_plots_in_log_scale = no
 kde_bandwidth_modifier = 0.4
 min_ks_anchor_pairs = 0.05
 

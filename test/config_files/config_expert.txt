@@ -8,6 +8,7 @@ preserve_ks_tmp_files = no
 plot_adjustment_arrows = yes
 kde_bandwidth_modifier = 0.4
 min_ks_anchor_pairs = 0.05
+ks_plots_in_log_scale = yes
 
 extra_paralogs_analyses_methods = yes
 max_mixture_model_components = 3
