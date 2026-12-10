@@ -1027,6 +1027,21 @@ class Configuration:
         return self._get_choice_expert_field("blast_mask_low_complexity", ("yes", "no"), "no") == "yes"
 
 
+    def get_ks_plots_in_log_scale(self):
+        """
+        Checks whether the mixed and mixture model plots are also drawn on a log Ks axis.
+
+        With "yes", each of these plots is also produced on a log Ks axis, in addition to the usual linear one.
+        The log plots show exactly the same results: the paralog Ks distribution, the mixture model components,
+        the paralog peaks and the rate-adjusted divergence lines are the same values as in the linear plots,
+        only drawn on a log axis. The peak values are not re-estimated on the log scale, so a peak marker can
+        sit slightly left of the top of its curve, more so for broad peaks.
+
+        :return: boolean for the log plots (True) or not (False, default)
+        """
+        return self._get_choice_expert_field("ks_plots_in_log_scale", ("yes", "no"), "no") == "yes"
+
+
     def get_num_reciprocal_retention_gfs(self, reciprocal_retention):
         """
         Gets the number of ranked reciprocally retained gene families to be considered out of the total ranked 9178 ones.

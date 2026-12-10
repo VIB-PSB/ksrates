@@ -174,7 +174,7 @@ def fit_gmm(X, n1, n2, outfile, parameter_table, max_iter=600, n_init=1, **kwarg
 
 def plot_mixture_model(model, data, max_x_axis_lim, ax, bin_width, scaling, peak_stats, 
                        correction_table_available, plot_correction_arrows, l=0, u=5, 
-                       color='black', alpha=0.2, log=False, bins=25):
+                       color='black', alpha=0.2, log=False, bins=25, log_scale=False):
     """
     Plot a mixture model. Assumes a log-transformed model and data
     and will back-transform.
@@ -205,9 +205,10 @@ def plot_mixture_model(model, data, max_x_axis_lim, ax, bin_width, scaling, peak
     :param u: upper Ks limit
     :param color: color for histogram
     :param alpha: alpha value
+    :param log_scale: boolean flag for ax having a log Ks axis; scaling must then use the bin width in ln Ks (default: False)
     :return: ax
     """
-    x = linspace(l, max_x_axis_lim, 1000).reshape((-1, 1))
+    x = fcPlot.get_curve_x_points(l, max_x_axis_lim, 1000, log_scale).reshape((-1, 1))
     if not log:
         data = exp(data)
 
@@ -232,14 +233,14 @@ def plot_mixture_model(model, data, max_x_axis_lim, ax, bin_width, scaling, peak
     letter_to_peak_dict = {}
 
     for comp in lognormals_sorted_by_peak:
-        fcEM.plot_marker(ax, lognormal_peaks[comp], scaling * weights[comp] * ss.lognorm.pdf(lognormal_peaks[comp], 
-                         scale=exp(means[comp][0]), s=sqrt(varcs[comp][0][0])), "k", letter_dict[comp], 
+        fcEM.plot_marker(ax, lognormal_peaks[comp], fcPlot.density_on_axis(lognormal_peaks[comp], scaling * weights[comp] *
+                         ss.lognorm.pdf(lognormal_peaks[comp], scale=exp(means[comp][0]), s=sqrt(varcs[comp][0][0])), log_scale), "k", letter_dict[comp], 
                          correction_table_available, plot_correction_arrows)
         # Fill in the dictionary with all peak names and their x-coordinate
         letter_to_peak_dict[letter_dict[comp]] = lognormal_peaks[comp]
 
     for comp in lognormals_sorted_by_peak:
-        curve = scaling * weights[comp] * ss.lognorm.pdf(x, scale=exp(means[comp]), s=sqrt(varcs[comp]))
+        curve = fcPlot.density_on_axis(x, scaling * weights[comp] * ss.lognorm.pdf(x, scale=exp(means[comp]), s=sqrt(varcs[comp])), log_scale)
         ax.plot(x, curve, c="dimgrey", ls='--', lw=1.5, label=f"Lognormal {letter_dict[comp]} ({peak_stats} {lognormal_peaks[comp]})")
 
         if first:
@@ -254,7 +255,8 @@ def plot_mixture_model(model, data, max_x_axis_lim, ax, bin_width, scaling, peak
 def lmm(
     fig, max_x_axis_lim, data_type, df, species, axis, ks_range, min_ks_anchors,
     components, bins, bin_width_para, max_iter, n_init,
-    output_dir, outfile, parameter_table, datatype_tag, peak_stats, correction_table_available, plot_correction_arrows):
+    output_dir, outfile, parameter_table, datatype_tag, peak_stats, correction_table_available, plot_correction_arrows,
+    axis_log=None):
     """
     Modified from wgd code.
 
@@ -283,6 +285,7 @@ def lmm(
     :param peak_stats: states whether the cluster peak is intended as median or mode
     :param correction_table_available: boolean stating whether the adjustment results are available or not
     :param plot_correction_arrows: boolean stating whether there will be plotted adjustment arrows or not
+    :param axis_log: axis object with a log Ks axis where the best model is also plotted (default: None, not plotted)
     """
     # Generating artificial dataset with same shape as the Ks histogram with 0.01 bin width
     deconvoluted_data = deconvolute_data_from_df(df, ks_range[1], data_type, min_ks_anchors)
@@ -308,6 +311,10 @@ def lmm(
     scaling = bin_width_para * len(deconvoluted_data)
     ax, letter_to_peak_dict = plot_mixture_model(best, deconvoluted_data, max_x_axis_lim, axis, bin_width_para, scaling, peak_stats,
                        correction_table_available, plot_correction_arrows, ks_range[0], ks_range[1], bins=bins)
+    if axis_log is not None:
+        # Same components on the log Ks axis, whose histogram uses the same bin width but in ln Ks
+        plot_mixture_model(best, deconvoluted_data, max_x_axis_lim, axis_log, bin_width_para, scaling, peak_stats, correction_table_available,
+                           plot_correction_arrows, ks_range[0], ks_range[1], bins=bins, log_scale=True)
 
     return best, letter_to_peak_dict
 
@@ -363,7 +370,7 @@ def create_legend_lmm_plot(axis, legend_size, num_mixture_model_lines, datatype)
     return lgd
 
 
-def save_lmm(fig, axis, species, best_model, datatype, correction_table_available):
+def save_lmm(fig, axis, species, best_model, datatype, correction_table_available, log_scale=False):
     """
     This function must be called to save the mixed plot figure with lognormal mixture model
     in order to adjust the figure layout: the plot area is shrunk to the left and some reasonable 
@@ -373,7 +380,11 @@ def save_lmm(fig, axis, species, best_model, datatype, correction_table_availabl
     :param axis: axis object of the adjusted mixed distribution
     :param species: focal species
     :param datatype: string for figure title stating whether data is "paranome", "anchors" or reciprocally retained gene families ("recret")
+    :param log_scale: boolean flag for a plot on a log Ks axis, saved with "_log" added to the filename (default: False)
     """
+    filename = _LMM_MIXED_ADJUSTED_PLOT_FILENAME.format(species, datatype)
+    if log_scale:
+        filename = fcPlot.log_scale_filename(filename)
     if correction_table_available:
         num_mixture_model_lines = len(best_model.means_) + 1 # components + total PDF
 
@@ -383,13 +394,13 @@ def save_lmm(fig, axis, species, best_model, datatype, correction_table_availabl
         axis.set_position([chart_box.x0, chart_box.y0, chart_box.width*0.65, chart_box.height])
         lgd = create_legend_lmm_plot(axis, legend_size, num_mixture_model_lines, datatype)
 
-        fig.savefig(os.path.join("rate_adjustment", f"{species}", _LMM_MIXED_ADJUSTED_PLOT_FILENAME.format(species, datatype)),
+        fig.savefig(os.path.join("rate_adjustment", f"{species}", filename),
                     bbox_extra_artists=(axis, lgd, fig._suptitle), bbox_inches="tight", transparent=True, format="pdf")
     else:
         # if not correction_table_available use a simpler layout with the legend
         # inside the plot and no right margin
         lgd = axis.legend(handlelength=1.5, loc="upper right")
-        fig.savefig(os.path.join("rate_adjustment", f"{species}", _LMM_MIXED_ADJUSTED_PLOT_FILENAME.format(species, datatype)),
+        fig.savefig(os.path.join("rate_adjustment", f"{species}", filename),
                     transparent=True, format="pdf")
 
 

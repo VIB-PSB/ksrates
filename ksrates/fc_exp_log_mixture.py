@@ -71,7 +71,7 @@ def generate_random_model_figure(species_escape_whitespace, min_num_comp, max_nu
   return fig_random, axes_random, sup_random
 
 
-def generate_best_model_figure(latin_species, x_max_lim, y_max_lim, correction_table_available, plot_correction_arrows):
+def generate_best_model_figure(latin_species, x_max_lim, y_max_lim, correction_table_available, plot_correction_arrows, log_scale=False):
   """
   Generates the figure hosting the best mixture model
   (according to lowest BIC score).
@@ -81,10 +81,11 @@ def generate_best_model_figure(latin_species, x_max_lim, y_max_lim, correction_t
   :param y_max_lim: upper Ks limit in the y-axis range
   :param correction_table_available: boolean stating whether the adjustment results are available or not
   :param plot_correction_arrows: boolean stating whether there will be plotted adjustment arrows or not
+  :param log_scale: boolean to draw the x axis in log scale (default: False)
   :return figure, axes and figure title
   """
   fig_best_model, ax_best_ks = fcPlot.generate_mixed_plot_figure(latin_species, x_max_lim, y_max_lim, "corrected",
-                     correction_table_available, plot_correction_arrows, paranome_data=True)
+                     correction_table_available, plot_correction_arrows, paranome_data=True, log_scale=log_scale)
   return fig_best_model, ax_best_ks
 
 
@@ -841,7 +842,7 @@ def plot_init_comp(ax_ks, ax_logks, means, stdevs, lambd, weights, plot_logtranf
 
 def plot_fitted_comp(ax_ks, ax_logks, means, stdevs, lambd, weights, max_x_axis_lim, 
                      peak_stats, correction_table_available, plot_correction_arrows, scaling=1, 
-                     plot_peak_markers=False, plot_logtranformed=True):
+                     plot_peak_markers=False, plot_logtranformed=True, log_scale=False):
   """
   Plots the mixture components with fitted parameters plus their overall PDF curve.
   On the left axis it plots the lognormal and the exponential components,
@@ -860,9 +861,10 @@ def plot_fitted_comp(ax_ks, ax_logks, means, stdevs, lambd, weights, max_x_axis_
   :param scaling: proportional factor used to convert density plot into real count plot (in case this is not needed, scaling is set to 1)
   :param plot_peak_markers: boolean flag stating whether to plot markers in correspondence of the peaks of the lognormal components
   :param plot_logtranformed: boolean to flag whether to plot or not also the Gaussians on the right plot with log-transformed data
+  :param log_scale: boolean flag for ax_ks having a log Ks axis; scaling must then use the bin width in ln Ks (default: False)
   """
   x_points = linspace(-5, max_x_axis_lim, int((5 + max_x_axis_lim) *100)) # hundred points per Ks unit
-  x_points_strictly_positive = linspace(0, max_x_axis_lim, int(max_x_axis_lim * 100))
+  x_points_strictly_positive = fcPlot.get_curve_x_points(0, max_x_axis_lim, int(max_x_axis_lim * 100), log_scale)
   total_pdf_log = 0
   total_pdf = weights[0] * expon.pdf(x_points_strictly_positive, scale=1/lambd)
 
@@ -875,8 +877,8 @@ def plot_fitted_comp(ax_ks, ax_logks, means, stdevs, lambd, weights, max_x_axis_
     linestyle = ":"
     alpha = 1
 
-  ax_ks.plot(x_points_strictly_positive, scaling * weights[0] * expon.pdf(x_points_strictly_positive, 
-             scale=1/lambd), c=color, ls=linestyle, lw=1.5, alpha=alpha, label='Exponential')
+  ax_ks.plot(x_points_strictly_positive, fcPlot.density_on_axis(x_points_strictly_positive, scaling * weights[0] *
+             expon.pdf(x_points_strictly_positive, scale=1/lambd), log_scale), c=color, ls=linestyle, lw=1.5, alpha=alpha, label='Exponential')
     
   # Getting the representative value of the lognormal peak and sort lognormals accordingly
   lognormal_peaks = {} # key: lognormal component ID, value: peak
@@ -901,11 +903,11 @@ def plot_fitted_comp(ax_ks, ax_logks, means, stdevs, lambd, weights, max_x_axis_
     if plot_peak_markers: # True only for the final plot
       color = "dimgrey"
       linestyle = "--"
-      plot_marker(ax_ks, lognormal_peaks[comp], scaling * weights[comp+1] * lognorm.pdf(lognormal_peaks[comp],
-                  scale=exp(means[comp]), s=stdevs[comp]), "k", letter_dict[comp], correction_table_available, 
-                  plot_correction_arrows)
-    ax_ks.plot(x_points_strictly_positive, scaling * weights[comp+1] * lognorm.pdf(x_points_strictly_positive, 
-               scale=exp(means[comp]), s=stdevs[comp]), c=color, ls=linestyle, lw=1.5, alpha=alpha, 
+      plot_marker(ax_ks, lognormal_peaks[comp], fcPlot.density_on_axis(lognormal_peaks[comp], scaling * weights[comp+1] *
+                  lognorm.pdf(lognormal_peaks[comp], scale=exp(means[comp]), s=stdevs[comp]), log_scale), "k", letter_dict[comp],
+                  correction_table_available, plot_correction_arrows)
+    ax_ks.plot(x_points_strictly_positive, fcPlot.density_on_axis(x_points_strictly_positive, scaling * weights[comp+1] *
+               lognorm.pdf(x_points_strictly_positive, scale=exp(means[comp]), s=stdevs[comp]), log_scale), c=color, ls=linestyle, lw=1.5, alpha=alpha, 
                label=f'Lognormal {letter_dict[comp]} ({peak_stats} {lognormal_peaks[comp]})')
 
     if plot_logtranformed:
@@ -913,7 +915,7 @@ def plot_fitted_comp(ax_ks, ax_logks, means, stdevs, lambd, weights, max_x_axis_
 
     total_pdf_log += weights[comp+1] * norm.pdf(x_points, means[comp], stdevs[comp])
     total_pdf += weights[comp+1] * lognorm.pdf(x_points_strictly_positive, scale=exp(means[comp]), s=stdevs[comp])
-  total_pdf = total_pdf * scaling
+  total_pdf = fcPlot.density_on_axis(x_points_strictly_positive, total_pdf * scaling, log_scale)
 
   ax_ks.plot(x_points_strictly_positive, total_pdf, "k-", lw=1.5, label=f'Exp-lognormal mixture model')
 
@@ -1148,7 +1150,7 @@ def plot_marker(axis, x_value, y_value, color, comp_ID, correction_table_availab
 def plot_best_model(fig_best_model, ax_best_model, species, ks_data, ks_weights, bin_list, bin_width, max_x_axis_lim,
                     y_lim, best_model_id, all_models_init_parameters, all_models_fitted_parameters,
                     correction_table, correction_table_available, consensus_peak_for_multiple_outgroups,
-                    peak_stats, color_list, plot_correction_arrows, deconvoluted_data, max_ks_EM):
+                    peak_stats, color_list, plot_correction_arrows, deconvoluted_data, max_ks_EM, log_scale=False):
   """
   Plots the backgound paranome histogram distribution with the divergence lines,
   then plots the initial components as dotted curves and the fitted components as solid curves. 
@@ -1173,6 +1175,8 @@ def plot_best_model(fig_best_model, ax_best_model, species, ks_data, ks_weights,
   :param plot_correction_arrows: boolean stating whether there will be plotted adjustment arrows or not
   :param deconvoluted_data: artificial dataset that produces the same histogram shape, used to avoid having weights in EM
   :param max_ks_EM: upper limit of the Ks range considered for the mixture modeling fitting
+  :param log_scale: boolean flag for a log Ks axis: bin_list is then from fcPlot.get_bins(..., log_scale=True), bin_width is in ln Ks units
+                    and the figure is saved with "_log" added to its filename (default: False)
   """
   hist_paranome = fcPlot.plot_histogram("Whole-paranome", ax_best_model, ks_data, bin_list, None, None, None, ks_weights, plot_kde=False, density=False)
 
@@ -1182,9 +1186,8 @@ def plot_best_model(fig_best_model, ax_best_model, species, ks_data, ks_weights,
 
   # PLOTTING THE ORTHOLOG DIVERGENCE LINES on the paralog distribution
   if correction_table_available:
-    dummy_fig, dummy_axis = plt.subplots()
-    fcPlot.plot_divergences(correction_table, peak_stats, consensus_peak_for_multiple_outgroups, 
-                            dummy_axis, ax_best_model, color_list, plot_correction_arrows)
+    fcPlot.plot_adjusted_divergences(correction_table, peak_stats, consensus_peak_for_multiple_outgroups,
+                                     ax_best_model, color_list, plot_correction_arrows)
 
   init_means, init_stdevs, init_lambd, init_weights = all_models_init_parameters[best_model_id]
 
@@ -1193,9 +1196,12 @@ def plot_best_model(fig_best_model, ax_best_model, species, ks_data, ks_weights,
   scaling = bin_width * len(deconvoluted_data[deconvoluted_data <= max_ks_EM])
   letter_to_peak_dict = plot_fitted_comp(ax_best_model, None, final_means, final_stdevs, final_lambd, final_weights, 
                         max_x_axis_lim, peak_stats, correction_table_available, plot_correction_arrows, 
-                        scaling=scaling, plot_peak_markers=True, plot_logtranformed=False)
+                        scaling=scaling, plot_peak_markers=True, plot_logtranformed=False, log_scale=log_scale)
   logging.info("Done")
 
+  filename = f"mixed_{species}_elmm.pdf"
+  if log_scale:
+    filename = fcPlot.log_scale_filename(filename)
   if correction_table_available:
     legend_size = fcPlot.define_legend_size(ax_best_model)
     chart_box = ax_best_model.get_position()
@@ -1203,14 +1209,14 @@ def plot_best_model(fig_best_model, ax_best_model, species, ks_data, ks_weights,
     lgd = create_legend_best_elmm_model(ax_best_model, legend_size, len(init_means)+2)
     # Number of plotted lines is: exp + lognormals + total PDF
 
-    fig_best_model.savefig(os.path.join("rate_adjustment", f"{species}", f"mixed_{species}_elmm.pdf"),
+    fig_best_model.savefig(os.path.join("rate_adjustment", f"{species}", filename),
                   bbox_extra_artists=(ax_best_model, lgd, fig_best_model._suptitle), bbox_inches="tight",
                   transparent=True, format="pdf")
   else:
     # if not correction_table_available use a simpler layout with the legend
     # inside the plot and no right margin
     lgd = ax_best_model.legend(handlelength=1.5, loc="upper right")
-    fig_best_model.savefig(os.path.join("rate_adjustment", f"{species}", f"mixed_{species}_elmm.pdf"),
+    fig_best_model.savefig(os.path.join("rate_adjustment", f"{species}", filename),
                   transparent=True, format="pdf")
 
   return letter_to_peak_dict

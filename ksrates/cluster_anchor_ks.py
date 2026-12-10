@@ -48,6 +48,8 @@ def cluster_anchor_ks(config_file, expert_config_file, correction_table_file, pa
     logging.info("")
     # Getting the statistical measure for how to determine the representative value of an ortholog distribution
     peak_stats = config.get_peak_stats() # default is mode (other option, median)
+    ks_plots_in_log_scale = config.get_ks_plots_in_log_scale() # also draw the plots on a log Ks axis (default: no)
+    axis_scales = [False, True] if ks_plots_in_log_scale else [False] # whether each plot version has a log Ks axis
 
     # Getting the choice on how to deal with the presence of multiple adjustments for the same divergent pair
     consensus_peak_for_multiple_outgroups = config.get_consensus_peak_for_multiple_outgroups()
@@ -55,6 +57,7 @@ def cluster_anchor_ks(config_file, expert_config_file, correction_table_file, pa
     # Checking user-defined path and / or default path for each required input file
     default_path_correction_table_file = os.path.join("rate_adjustment", f"{species}", f"{_ADJUSTMENT_TABLE.format(species)}")
     correction_table_file = fcCheck.get_argument_path(correction_table_file, default_path_correction_table_file, "Rate-adjustment table file")
+    correction_table = None
     if correction_table_file == "":
         logging.warning("Rate-adjustment data are not available yet, only anchor pair distribution will be plotted.")
         logging.info("")
@@ -358,28 +361,18 @@ def cluster_anchor_ks(config_file, expert_config_file, correction_table_file, pa
     fcCluster.plot_clusters_of_medians(medians_per_cluster, cluster_color_letter_list, x_max_lim, bin_list, species, latin_name, output)
 
 
-    # Generate the plot for the mixed distribution with clusters of Ks
-    fig_corr_first, ax_corr_first = fcPlot.generate_mixed_plot_figure(latin_names.get(species), x_max_lim,
-                                    y_max_lim, "corrected", correction_table_available, plot_correction_arrows,
-                                    colinearity_data=True)
-    fig_uncorr_first, ax_uncorr_first = fcPlot.generate_mixed_plot_figure(latin_names.get(species), x_max_lim,
-                                    y_max_lim, "un-corrected", correction_table_available, plot_correction_arrows,
-                                    colinearity_data=True)
-
-    # Plot the original complete anchor distribution in the background
-    fcPlot.plot_histogram_for_anchor_clustering(ax_corr_first, anchor_ks_list, anchors_weights, bin_list, y_max_lim)
-    fcPlot.plot_histogram_for_anchor_clustering(ax_uncorr_first, anchor_ks_list, anchors_weights, bin_list, y_max_lim)
-
-    # Plot the clusters of anchor Ks and on top of them their KDEs
-    clusters_sorted_by_median, cluster_color_letter_list, letter_to_x_coord_dict, cluster_peak_heights = fcCluster.plot_clusters(ax_corr_first, cluster_of_ks, 
-                                                         bin_width, max_ks_para, peak_stats, correction_table_available, plot_correction_arrows)
-    fcCluster.plot_clusters(ax_uncorr_first, cluster_of_ks, bin_width, max_ks_para, peak_stats, correction_table_available, plot_correction_arrows)
-
-    # Plotting the ortholog peaks coming from the adjustment, if available
+    # Generate the plot for the mixed distribution with clusters of Ks (and the same plot on a log Ks axis, if required):
+    # the original complete anchor distribution in the background, the clusters of anchor Ks with their KDEs on top
+    # and the ortholog peaks coming from the adjustment, if available
     if correction_table_available:
         logging.info("Plotting divergence lines")
-        fcPlot.plot_divergences(correction_table, peak_stats, consensus_peak_for_multiple_outgroups, ax_uncorr_first, ax_corr_first,
-                                color_list, plot_correction_arrows)
+    first_round_plots = {log_scale: fcCluster.plot_anchor_cluster_figure(species, latin_names, x_max_lim, y_max_lim,
+                                    anchor_ks_list, anchors_weights, cluster_of_ks, bin_width, max_ks_para, peak_stats,
+                                    correction_table, correction_table_available, consensus_peak_for_multiple_outgroups,
+                                    color_list, plot_correction_arrows, log_scale=log_scale)
+                         for log_scale in axis_scales}
+    # The cluster peaks are the same on both axes: take them from the linear plot
+    clusters_sorted_by_median, cluster_color_letter_list, letter_to_x_coord_dict, cluster_peak_heights = first_round_plots[False][2]
 
     # -----------------------------------------------------------------------------
 
@@ -402,8 +395,9 @@ def cluster_anchor_ks(config_file, expert_config_file, correction_table_file, pa
 
         # Saving the first plot with the final name (leaving away "unfiltered")
         logging.info(f"Saving mixed Ks plot with anchor Ks clusters [{fcCluster._ANCHOR_CLUSTERS_FILTERED.format(species)}]")
-        fcCluster.save_anchor_cluster_plot(fig_corr_first, fig_uncorr_first, ax_corr_first, ax_uncorr_first, species, 
-                                           latin_names, correction_table_available, cluster_of_ks, output, "second")
+        for log_scale, (fig, axis, __) in first_round_plots.items():
+            fcCluster.save_anchor_cluster_plot(fig, axis, species, correction_table_available, cluster_of_ks, output,
+                                               "second", log_scale=log_scale)
         logging.info("")
 
     elif updated_n_clusters == 0:
@@ -412,8 +406,9 @@ def cluster_anchor_ks(config_file, expert_config_file, correction_table_file, pa
 
     else: # if one ore more clusters were removed
         logging.info(f"Saving mixed Ks plot with unfiltered anchor Ks clusters [{fcCluster._ANCHOR_CLUSTERS_UNFILTERED.format(species)}]")
-        fcCluster.save_anchor_cluster_plot(fig_corr_first, fig_uncorr_first, ax_corr_first, ax_uncorr_first, species, 
-                                           latin_names, correction_table_available, cluster_of_ks, output, "first")
+        for log_scale, (fig, axis, __) in first_round_plots.items():
+            fcCluster.save_anchor_cluster_plot(fig, axis, species, correction_table_available, cluster_of_ks, output,
+                                               "first", log_scale=log_scale)
         logging.info("")
 
 
@@ -439,43 +434,31 @@ def cluster_anchor_ks(config_file, expert_config_file, correction_table_file, pa
         filtered_cluster_of_ks, __, __, filtered_cluster_color_list = fcCluster.get_clusters_of_ks(gmm_clustered_medians2, clean_medians_list, 
                                                                      clean_segment_medians_list, chosen_nonred_segment_pair_ks_list, "second")
 
-        # Generate the plot for the mixed distribution with clusters of Ks
-        fig_corr_second, ax_corr_second = fcPlot.generate_mixed_plot_figure(latin_names.get(species), x_max_lim,
-                                     y_max_lim, "corrected", correction_table_available, plot_correction_arrows,
-                                     paranome_data=False, colinearity_data=True)
-        fig_uncorr_second, ax_uncorr_second = fcPlot.generate_mixed_plot_figure(latin_names.get(species), x_max_lim,
-                                     y_max_lim, "un-corrected", correction_table_available, plot_correction_arrows,
-                                     paranome_data=False, colinearity_data=True)
-        
-        # Plot the original complete anchor distribution in the background
+        # Generate the plot for the mixed distribution with clusters of Ks (and the same plot on a log Ks axis, if required),
+        # with the original complete anchor distribution in the background
         # (First remove anchor Ks values that are smaller than min_ks_anchors)
         anchors_list_filtered, anchors_weights_filtered = fc_extract_ks_list.ks_list_from_df(anchors_df,
                                                           max_ks_para, "anchor pairs", min_ks=min_ks_anchors)
-
-        fcPlot.plot_histogram_for_anchor_clustering(ax_corr_second, anchors_list_filtered, anchors_weights_filtered, bin_list, y_max_lim)
-        fcPlot.plot_histogram_for_anchor_clustering(ax_uncorr_second, anchors_list_filtered, anchors_weights_filtered, bin_list, y_max_lim)
-
-        # Plot the clusters of anchor Ks and on top of them their KDEs
-        __, __, letter_to_x_coord_dict, __ = fcCluster.plot_clusters(ax_corr_second, 
-                                       filtered_cluster_of_ks, bin_width, max_ks_para, peak_stats, 
-                                       correction_table_available, plot_correction_arrows)
-        fcCluster.plot_clusters(ax_uncorr_second, filtered_cluster_of_ks, bin_width, max_ks_para, peak_stats, 
-                                correction_table_available, plot_correction_arrows)
-
-        # Plotting the ortholog peaks coming from the adjustment, if available
         if correction_table_available:
             logging.info("Plotting divergence lines")
-            fcPlot.plot_divergences(correction_table, peak_stats, consensus_peak_for_multiple_outgroups, ax_uncorr_second,
-                                    ax_corr_second, color_list, plot_correction_arrows)
-            
+        second_round_plots = {log_scale: fcCluster.plot_anchor_cluster_figure(species, latin_names, x_max_lim, y_max_lim,
+                                         anchors_list_filtered, anchors_weights_filtered, filtered_cluster_of_ks, bin_width,
+                                         max_ks_para, peak_stats, correction_table, correction_table_available,
+                                         consensus_peak_for_multiple_outgroups, color_list, plot_correction_arrows,
+                                         log_scale=log_scale)
+                              for log_scale in axis_scales}
+        __, __, letter_to_x_coord_dict, __ = second_round_plots[False][2]
+
+        if correction_table_available:
             # Printing the automatic interpretation of the rate-adjusted mixed plot according to inferred (putative) WGD peaks
             interpretation_adjusted_plot(latin_names[species], consensus_peak_for_multiple_outgroups, 
                                         letter_to_x_coord_dict, correction_table)
 
         logging.info(f"Saving mixed Ks plot with filtered anchor Ks clusters [{fcCluster._ANCHOR_CLUSTERS_FILTERED.format(species)}]")
+        for log_scale, (fig, axis, __) in second_round_plots.items():
+            fcCluster.save_anchor_cluster_plot(fig, axis, species, correction_table_available, filtered_cluster_of_ks,
+                                               output, "second", log_scale=log_scale)
         logging.info("")
-        fcCluster.save_anchor_cluster_plot(fig_corr_second, fig_uncorr_second, ax_corr_second, ax_uncorr_second, species, 
-                                           latin_names, correction_table_available, filtered_cluster_of_ks, output, "second")
 
     logging.info("All done")
 

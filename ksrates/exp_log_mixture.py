@@ -40,6 +40,7 @@ def exp_log_mixture(config_file, expert_config_file, paralog_tsv_file, correctio
   paranome_analysis = config.get_paranome()
   # Getting the statistical measure for how to determine the representative value of an ortholog distribution
   peak_stats = config.get_peak_stats() # default is mode (other option, median)
+  ks_plots_in_log_scale = config.get_ks_plots_in_log_scale() # also draw the best model on a log Ks axis (default: no)
   # Getting the choice on how to deal with the presence of multiple adjustments for the same divergent pair
   consensus_peak_for_multiple_outgroups = config.get_consensus_peak_for_multiple_outgroups()
 
@@ -275,6 +276,16 @@ def exp_log_mixture(config_file, expert_config_file, paralog_tsv_file, correctio
                         y_max_lim, best_model_id, all_models_init_parameters, all_models_fitted_parameters, 
                         correction_table, correction_table_available, consensus_peak_for_multiple_outgroups,
                         peak_stats, color_list, plot_correction_arrows, deconvoluted_data, max_ks_EM)
+
+    if ks_plots_in_log_scale:
+      # Same best model on a log Ks axis; the y-axis limit from the config is meant for the linear plot, so it's not used
+      logging.info(f"Saving PDF figure of best mixture model on a log Ks axis [{fcPlot.log_scale_filename(f'mixed_{species}_elmm.pdf')}]")
+      fig_best_model_log, ax_best_ks_log = fcEM.generate_best_model_figure(latinSpecies, x_max_lim, None,
+                          correction_table_available, plot_correction_arrows, log_scale=True)
+      fcEM.plot_best_model(fig_best_model_log, ax_best_ks_log, species, ks_data, ks_weights, fcPlot.get_bins(max_ks_para, bin_width, log_scale=True),
+                          bin_width, x_max_lim, None, best_model_id, all_models_init_parameters, all_models_fitted_parameters,
+                          correction_table, correction_table_available, consensus_peak_for_multiple_outgroups,
+                          peak_stats, color_list, plot_correction_arrows, deconvoluted_data, max_ks_EM, log_scale=True)
   
   if correction_table_available:
     # Printing the automatic interpretation of the rate-adjusted mixed plot according to inferred (putative) WGD peaks

@@ -6,6 +6,7 @@ from matplotlib.legend_handler import HandlerBase
 from matplotlib.text import Text
 from matplotlib.legend import Legend
 from matplotlib.colors import to_rgba
+from matplotlib.ticker import FuncFormatter, NullFormatter
 import random
 import seaborn
 import numpy as np
@@ -46,6 +47,9 @@ LINEWIDTH_CIRCLE_LABEL_BORDER = 1
 # Fraction of total y range by which to extend the plot below if adjustment arrows are drawn
 NEGATIVE_Y_FRACTION = 0.08
 
+# Left limit of the log Ks axis (the minimum paralog Ks accepted for the analysis)
+LOG_MIN_KS = 0.005
+
 # Template filenames
 _MIXED_ADJUSTED_PLOT_FILENAME = "mixed_{}_adjusted_{}.pdf"
 _MIXED_UNADJUSTED_PLOT_FILENAME = "mixed_{}_unadjusted_{}.pdf"
@@ -54,7 +58,7 @@ _OTHER_MIXED_PLOTS_SUBDIR = "other_mixed_plots"
 
 def generate_mixed_plot_figure(species, x_max_lim, y_max_lim, corrected_or_not, correction_table_available, 
                                plot_correction_arrows, paranome_data=False, colinearity_data=False, 
-                               reciprocal_retention_data=False, num_gfs=None, rank_type=None):
+                               reciprocal_retention_data=False, num_gfs=None, rank_type=None, log_scale=False):
     """
     Initializes a figure with a single empty plot for the mixed distribution.
 
@@ -69,6 +73,7 @@ def generate_mixed_plot_figure(species, x_max_lim, y_max_lim, corrected_or_not, 
     :param reciprocal_retention_data: boolean to include or not reciprocal retention Ks values
     :param num_gfs: cut-off for the reciprocal retention ranking of the 9178 core-angiosperm gene families
     :param rank_type: Type of reciprocal retention ranking ('lambda' by default or 'combined')
+    :param log_scale: boolean to draw the x axis in log scale, from LOG_MIN_KS to x_max_lim (default: False)
     :return: figure and axis objects
     """
     species_escape_whitespaces = species.replace(' ', '\ ')
@@ -107,7 +112,16 @@ def generate_mixed_plot_figure(species, x_max_lim, y_max_lim, corrected_or_not, 
         # If instead only anchor pairs are going to plotted, use "anchor pairs"
         ax.set_ylabel("Number of retained anchor pairs (weighted)")
 
-    ax.set_xlim(0, x_max_lim)
+    if log_scale:
+        ax.set_xscale("log")
+        ax.set_xlim(LOG_MIN_KS, x_max_lim)
+        # Labelled ticks as plain Ks values (e.g. 0.01, 0.1, 1) instead of powers of 10; the other ticks stay unlabelled
+        ax.set_xticks(get_log_ks_ticks(x_max_lim))
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, pos: f"{x:g}"))
+        ax.xaxis.set_minor_formatter(NullFormatter())
+        ax.set_xlabel("$K_\mathregular{S}$ (log scale)")
+    else:
+        ax.set_xlim(0, x_max_lim)
     if isinstance(y_max_lim, float):
         y_max_lim = float(y_max_lim)
         ax.set_ylim(0, y_max_lim)
@@ -120,16 +134,35 @@ def generate_mixed_plot_figure(species, x_max_lim, y_max_lim, corrected_or_not, 
     return fig, ax
 
 
-def reflect_KDE(ks_list, weight_list, max_ks):
+def get_log_ks_ticks(x_max_lim):
     """
-    Reflects the KDE on the left boundary (values from 0 to 0.5) and on the right boundary
+    Gets the labelled ticks of a log Ks axis going from LOG_MIN_KS to x_max_lim:
+    the powers of 10 (e.g. 0.01, 0.1, 1), the values 2, 3, 4 and 5 times the last power of 10 below x_max_lim
+    (e.g. 2, 3, 4 when x_max_lim is 5; 0.2 when x_max_lim is 0.25) and x_max_lim itself, so that the right end is labelled.
+    A tick too close to x_max_lim (less than 15% smaller) is skipped, otherwise their labels would overlap.
+
+    :param x_max_lim: upper limit of the Ks axis
+    :return: sorted list of tick positions in Ks units
+    """
+    last_power = np.floor(np.log10(LOG_MIN_KS))
+    top_power = np.ceil(np.log10(x_max_lim)) - 1 # the last power of 10 below x_max_lim
+    ticks = [10 ** power for power in np.arange(last_power, top_power + 1)]
+    ticks += [multiple * 10 ** top_power for multiple in [2, 3, 4, 5]]
+    ticks = [tick for tick in ticks if LOG_MIN_KS <= tick and tick * 1.15 <= x_max_lim]
+    return sorted(ticks) + [x_max_lim]
+
+
+def reflect_KDE(ks_list, weight_list, max_ks, min_ks=0):
+    """
+    Reflects the KDE on the left boundary (values from min_ks to min_ks + 0.5) and on the right boundary
     (values from max_ks to max_ks - 0.5). This removes the KDE boundary effect that may produce
     artefact peaks.
 
     :param ks_list: list of paralog Ks values to be plotted
     :param weight_list: (optional, default None) list containing the weights for Ks values
     :param max_ks: maximum Ks value accepted for this analysis (e.g. all Ks > 5 are ignored)
-    :return ks_list_reflected: a list containing the Ks list between 0 and max_ks and its reflected parts
+    :param min_ks: left boundary of the reflection (default: 0)
+    :return ks_list_reflected: a list containing the Ks list between min_ks and max_ks and its reflected parts
     :return weight_list_reflected: a list containing the weights of the actual list and of its reflected parts
     :return reflection_threshold: range of Ks values (0.5) reflected at the boarders
     """
@@ -140,8 +173,8 @@ def reflect_KDE(ks_list, weight_list, max_ks):
     reflection_threshold = 0.5
 
     for i in range(len(ks_array)):
-        if ks_array[i] <= 0 + reflection_threshold: # (0 + 0.5) will reflect to left the data until Ks of 0.5"
-            left_boundary_refl_ks = np.append(left_boundary_refl_ks, ks_array[i] * -1) # reflection around 0
+        if ks_array[i] <= min_ks + reflection_threshold: # e.g. (0 + 0.5) will reflect to left the data until Ks of 0.5"
+            left_boundary_refl_ks = np.append(left_boundary_refl_ks, ks_array[i] * -1 + 2 * min_ks) # reflection around min_ks
             if weight_list is not None:
                 left_boundary_refl_weights = np.append(left_boundary_refl_weights, weight_list[i])
         elif ks_array[i] >= max_ks - reflection_threshold: # e.g. max_ks = 5; (5 - 0.5) will reflect to right the data from Ks of 4.5"
@@ -160,7 +193,7 @@ def reflect_KDE(ks_list, weight_list, max_ks):
 
 
 def plot_histogram(legend_label, axis, ks_list, bin_list, bin_width, max_ks, bw_modifier, weight_list=None,
-                   color=COLOR_PARANOME_HISTOGRAM, plot_kde=True, density=False):
+                   color=COLOR_PARANOME_HISTOGRAM, plot_kde=True, density=False, log_scale=False, min_ks=0):
     """
     Generates a histogram from a Ks value list, optionally weighted. Can plot a KDE on top of the Ks histogram.
     
@@ -176,25 +209,52 @@ def plot_histogram(legend_label, axis, ks_list, bin_list, bin_width, max_ks, bw_
     :param color: (optional, default a dark gray) color of histogram bars
     :param plot_kde: (optional, default True) calculate plot a KDE line on top of the histogram
     :param density: boolean flag stating whether to plot a density plot or not (default: False)
+    :param log_scale: boolean flag for a log Ks axis: bin_list is then from get_bins(..., log_scale=True), bin_width is in ln Ks units
+                      and the KDE is computed on ln Ks (default: False)
+    :param min_ks: minimum Ks value accepted for this distribution, where the KDE is reflected on the left
+                   (default: 0; e.g. min_ks_anchor_pairs for anchor pairs); on a log Ks axis it is at least LOG_MIN_KS
     :return hist: the histogram object
     """
+    if log_scale:
+        # The log Ks axis of the plots starts at LOG_MIN_KS (see generate_mixed_plot_figure), also when min_ks is smaller
+        # (e.g. anchor pairs with min_ks_anchor_pairs = 0): Ks values below it are left out, also because Ks = 0
+        # would give an infinite ln Ks in the KDE
+        min_ks = max(min_ks, LOG_MIN_KS)
+        ks_array = np.array(ks_list)
+        shown = ks_array >= LOG_MIN_KS
+        if not shown.all():
+            logging.info(f"{legend_label}: {np.sum(~shown)} Ks values smaller than {LOG_MIN_KS} are not shown on the log Ks axis")
+            ks_list = ks_array[shown]
+            if weight_list is not None:
+                weight_list = np.array(weight_list)[shown]
+
     hist = axis.hist(ks_list, bins=bin_list, weights=weight_list, histtype='stepfilled', color=color,
                      label=legend_label, density=density)
 
     if plot_kde:
-        if bin_width != bin_list[1] - bin_list[0]:
+        if log_scale:
+            # The KDE is computed on ln Ks
+            kde_data, kde_min, kde_max = np.log(ks_list), np.log(min_ks), np.log(max_ks)
+            first_bin_width = np.log(bin_list[1]) - np.log(bin_list[0])
+        else:
+            kde_data, kde_min, kde_max = ks_list, min_ks, max_ks
+            first_bin_width = bin_list[1] - bin_list[0]
+        if not np.isclose(bin_width, first_bin_width):
             logging.warning(f"plot_histogram: value of bin_width [{bin_width}] does not match "
                             f"bins in bin_list [{bin_list[0]}, {bin_list[1]}, {bin_list[2]}, ...], "
                             f"the KDE line may not be correctly scaled")
 
-        ks_list_reflected, weight_list_reflected, reflection_threshold = reflect_KDE(ks_list, weight_list, max_ks)
+        ks_list_reflected, weight_list_reflected, reflection_threshold = reflect_KDE(kde_data, weight_list, kde_max, kde_min)
 
         kde = stats.gaussian_kde(ks_list_reflected, bw_method="scott", weights=weight_list_reflected)
         # change bandwidth so that the line follows more tightly the underlying distribution
         kde.set_bandwidth(kde.factor * bw_modifier)
 
-        kde_x = np.linspace(0 - reflection_threshold, max_ks + reflection_threshold, num=512)
+        # The KDE line starts where the data starts (left of it there is only the reflected part)
+        kde_x = np.linspace(kde_min, kde_max + reflection_threshold, num=512)
         kde_y = kde(kde_x)
+        if log_scale:
+            kde_x = np.exp(kde_x)
         if legend_label == "Whole-paranome":
             color_hist = COLOR_PARANOME_KDE
         elif legend_label == "Anchor pairs":
@@ -234,20 +294,86 @@ def set_mixed_plot_height(axis, y_max_lim, hist, second_hist=None):
     axis.set_ylim(0, tallest_bin * 1.25)
 
 
-def get_bins(max_ks, bin_width):
+def get_bins(max_ks, bin_width, log_scale=False):
     """
     Function to set the number and the width of histogram bins in paralog Ks distribution plot.
+    For a log Ks axis, the bins have the same width in ln Ks, so on the log axis they all look equally wide.
+    Using the same bin_width as for the linear axis gives bins of about the same width as the linear ones
+    around Ks 1, since a bin of width w in ln Ks covers about w * Ks.
 
     :param max_ks: maximum Ks value accepted for this analysis (e.g. all Ks > 5 are ignored)
     :param bin_width: width of histogram bins in paralogs Ks plots
-                      (default: 0.1; there are 10 bins per unit in the x axis)
+                      (default: 0.1; there are 10 bins per unit in the x axis); in ln Ks units if log_scale
+    :param log_scale: boolean to get the bins for a log Ks axis, from LOG_MIN_KS instead of 0 (default: False)
     :return: bin_list, a list of numbers that are the starting and ending points of each histogram bin:
              [0, 0.1, 0.2, 0.3 ... 9.8, 9.9, 10]
     """
+    if log_scale:
+        return np.exp(np.arange(np.log(LOG_MIN_KS), np.log(max_ks) + bin_width, bin_width))
     # "max_ks + bin_width" is used to get also the last number in the list (e.g. 10),
     # otherwise bin_list stops at e.g. 9.9
     bin_list = np.arange(0.0, max_ks + bin_width, bin_width)
     return bin_list
+
+
+def get_curve_x_points(x_min, x_max, num, log_scale):
+    """
+    Gets the Ks values where a curve (e.g. a mixture model component or a KDE) is evaluated to be drawn:
+    evenly spaced along the axis, so evenly spaced in ln Ks on a log Ks axis, where they start from
+    LOG_MIN_KS if x_min is smaller (e.g. 0).
+
+    :param x_min: smallest Ks value of the curve
+    :param x_max: largest Ks value of the curve
+    :param num: number of points
+    :param log_scale: boolean flag for a log Ks axis
+    :return: array of Ks values
+    """
+    if log_scale:
+        return np.geomspace(max(x_min, LOG_MIN_KS), x_max, num)
+    return np.linspace(x_min, x_max, num)
+
+
+def density_on_axis(ks, density, log_scale):
+    """
+    Converts the height of a curve drawn over a Ks histogram (e.g. a mixture model component or a KDE) for
+    the log Ks axis. On the linear axis the height is a density per unit of Ks (scaled to the histogram counts);
+    on the log axis the bins have the same width in ln Ks, so the height must be a density per unit of ln Ks,
+    which is the density per unit of Ks multiplied by Ks. A lognormal component thereby becomes the Gaussian
+    of its ln Ks; its peak marker stays at its usual mode or median.
+
+    :param ks: Ks value(s) where the curve is evaluated
+    :param density: curve height(s) at those Ks values, as drawn on the linear axis
+    :param log_scale: boolean flag for a log Ks axis (if False, the height is returned unchanged)
+    :return: curve height(s) for the requested axis
+    """
+    return density * ks if log_scale else density
+
+
+def plot_adjusted_divergences(correction_table, peak_stats, consensus_peak_for_multiple_outgroups, axis, color_list,
+                              plot_correction_arrows):
+    """
+    Plots the rate-adjusted divergence lines only, for plots that have no un-adjusted version
+    (e.g. mixture model plots). plot_divergences() also needs an axis for the un-adjusted lines,
+    so a throwaway one is made and closed afterwards.
+
+    :param axis: axis object where the rate-adjusted divergence lines will be drawn
+    For the other parameters, see plot_divergences().
+    """
+    dummy_fig, dummy_axis = plt.subplots()
+    plot_divergences(correction_table, peak_stats, consensus_peak_for_multiple_outgroups, dummy_axis, axis, color_list,
+                     plot_correction_arrows)
+    plt.close(dummy_fig)
+
+
+def log_scale_filename(filename):
+    """
+    Gets the filename of the log Ks axis version of a plot, e.g. "mixed_elaeis_elmm.pdf" -> "mixed_elaeis_elmm_log.pdf".
+
+    :param filename: filename (or path) of the plot with linear Ks axis
+    :return: filename with "_log" before the extension
+    """
+    root, extension = os.path.splitext(filename)
+    return f"{root}_log{extension}"
 
 
 def plot_divergences(correction_table, peak_stats, consensus_peak_for_multiple_outgroups, ax_uncorr, ax_corr, color_list,
@@ -524,7 +650,7 @@ def create_legend(axis, paranome, colinearity, reciprocal_retention, legend_size
 
 
 def save_mixed_plot(fig_corr, fig_uncorr, ax_corr, ax_uncorr, species, correction_table_available,
-                    paranome, colinearity, reciprocal_retention, filename_adjusted, filename_unadjusted):
+                    paranome, colinearity, reciprocal_retention, filename_adjusted, filename_unadjusted, log_scale=False):
     """
     This function must be called to save the mixed distribution figure in order to adjust the figure layout:
     the plot area is shrunk to the left and some reasonable space is left on the right side for the legend.
@@ -537,7 +663,10 @@ def save_mixed_plot(fig_corr, fig_uncorr, ax_corr, ax_uncorr, species, correctio
     :param paranome: the config file field that states if the whole-paranome has to be plotted [True/False]
     :param colinearity: the config file field that states if anchor pairs have to be plotted [yes/no]
     :param reciprocal_retention: the config file field that states if reciprocally retained GFs have to be plotted [yes/no]
+    :param log_scale: boolean flag for plots on a log Ks axis, saved with "_log" added to the filenames (default: False)
     """
+    if log_scale:
+        filename_adjusted, filename_unadjusted = log_scale_filename(filename_adjusted), log_scale_filename(filename_unadjusted)
     directory_path = os.path.join("rate_adjustment", f"{species}")
     # Generate the subdirectory for mixed plot composed of two or three data types (e.g. paranome & anchor pairs)
     if not os.path.exists(os.path.join(directory_path, _OTHER_MIXED_PLOTS_SUBDIR)):
