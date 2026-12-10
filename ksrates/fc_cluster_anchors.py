@@ -438,7 +438,7 @@ def assign_cluster_colors(cluster_of_ks):
 
 
 def plot_clusters(axis, cluster_of_ks, bin_width, max_ks_para, peak_stats, 
-                  correction_table_available, plot_correction_arrows):
+                  correction_table_available, plot_correction_arrows, log_scale=False):
     """
     Plots the anchor Ks clusters, their KDE lines a marker to show their median and . 
 
@@ -449,6 +449,8 @@ def plot_clusters(axis, cluster_of_ks, bin_width, max_ks_para, peak_stats,
     :param peak_stats: states whether the cluster peak is intended as median or mode
     :param correction_table_available: boolean tag to state if the adjustment table data are available or not
     :param plot_correction_arrows: boolean tag to state whether to plot the adjustment arrows at the bottom of the adjusted plot (default: False)
+    :param log_scale: boolean flag for an axis with log Ks scale; the cluster peaks and heights are still computed
+                      on the linear Ks scale, so they are the same as in the linear plot (default: False)
     :return clusters_sorted_by_median: list of cluster IDs sorted according to their age
     :return cluster_color_letter_list: dictionary assigning to each cluster the right color and letter according to age
     :return letter_to_x_coord_dict: dictionary associating cluster names (letters) to their peak x-coord (e.g. mode)
@@ -463,13 +465,20 @@ def plot_clusters(axis, cluster_of_ks, bin_width, max_ks_para, peak_stats,
 
         median_of_the_cluster = median(cluster_of_ks[cluster_id])
         
-        __, kde_x, kde_y = fcPeak.compute_kde(cluster_of_ks[cluster_id], max_ks_para, bin_width)
+        kde, kde_x, kde_y = fcPeak.compute_kde(cluster_of_ks[cluster_id], max_ks_para, bin_width)
         mode_of_the_cluster_KDE, peak_height_of_the_cluster_KDE = fcPeak.get_mode_from_kde(kde_x, kde_y)
 
         cluster_peak_heights[cluster_id] = peak_height_of_the_cluster_KDE
 
+        # KDE line as drawn on the plot: on a log Ks axis, the same KDE evaluated at points evenly spaced in ln Ks
+        # and rescaled like compute_kde() does, then converted to the height over the ln Ks bins
+        plot_kde_x, plot_kde_y = kde_x, kde_y
+        if log_scale:
+            plot_kde_x = fcPlot.get_curve_x_points(0, max_ks_para, len(kde_x), log_scale)
+            plot_kde_y = fcPlot.density_on_axis(plot_kde_x, kde(plot_kde_x) * len(cluster_of_ks[cluster_id]) * bin_width, log_scale)
+
         # transparently color the area under the KDE curve
-        kde_area_xy = [(kde_x[0], 0), *zip(kde_x, kde_y), (kde_x[-1], 0)]
+        kde_area_xy = [(plot_kde_x[0], 0), *zip(plot_kde_x, plot_kde_y), (plot_kde_x[-1], 0)]
         polygon_color = to_rgba(cluster_color_letter_list[cluster_id][0], ALPHA_ANCHOR_CLUSTERS)
 
         if peak_stats == "mode":
@@ -482,11 +491,12 @@ def plot_clusters(axis, cluster_of_ks, bin_width, max_ks_para, peak_stats,
         axis.add_patch(polygon)
 
         # plot the KDE line
-        axis.plot(kde_x, kde_y, color=cluster_color_letter_list[cluster_id][0], zorder=zorder_ID + 1)
+        axis.plot(plot_kde_x, plot_kde_y, color=cluster_color_letter_list[cluster_id][0], zorder=zorder_ID + 1)
         
         # plot a marker to highlight the median of each cluster
         x_coord_cluster_peak = plot_cluster_marker(axis, median_of_the_cluster, kde_x, kde_y, cluster_color_letter_list[cluster_id][0],
-                                   cluster_color_letter_list[cluster_id][1], zorder_ID + 2, peak_stats, correction_table_available, plot_correction_arrows)
+                                   cluster_color_letter_list[cluster_id][1], zorder_ID + 2, peak_stats, correction_table_available, plot_correction_arrows,
+                                   log_scale=log_scale)
         
         # Assign to the cluster letter its peak (e.g. mode) x-coordinate
         letter_to_x_coord_dict[cluster_color_letter_list[cluster_id][1]] = x_coord_cluster_peak
@@ -495,7 +505,8 @@ def plot_clusters(axis, cluster_of_ks, bin_width, max_ks_para, peak_stats,
     return clusters_sorted_by_median, cluster_color_letter_list, letter_to_x_coord_dict, cluster_peak_heights
 
 
-def plot_cluster_marker(axis, median_of_the_cluster, kde_x, kde_y, color, letter, zorder_ID, peak_stats, correction_table_available, plot_correction_arrows):
+def plot_cluster_marker(axis, median_of_the_cluster, kde_x, kde_y, color, letter, zorder_ID, peak_stats, correction_table_available, plot_correction_arrows,
+                        log_scale=False):
     """
     Draws a marker on the KDE curve of each cluster to show where the median 
     of the cluster data is. Label the median peak with the letter associated
@@ -514,6 +525,8 @@ def plot_cluster_marker(axis, median_of_the_cluster, kde_x, kde_y, color, letter
     :param peak_stats: states whether the cluster peak is intended as median or mode
     :param correction_table_available: boolean tag to state if the adjustment table data are available or not
     :param plot_correction_arrows: boolean tag to state whether to plot the adjustment arrows at the bottom of the adjusted plot (default: False)
+    :param log_scale: boolean flag for an axis with log Ks scale; kde_x and kde_y are still the KDE on the linear Ks scale,
+                      so that the peak is the same as in the linear plot, and only the marker height is converted (default: False)
     :return: the x-coordinate of the mode/median of the current anchor cluster
     """
     if peak_stats == "median":
@@ -524,6 +537,7 @@ def plot_cluster_marker(axis, median_of_the_cluster, kde_x, kde_y, color, letter
 
     elif peak_stats == "mode":
         x_value, y_value = fcPeak.get_mode_from_kde(kde_x, kde_y)
+    y_value = fcPlot.density_on_axis(x_value, y_value, log_scale)
     
     # Plot a vertical line from the median x coordinate up until a fraction of y above the KDE curve
     y_height = axis.get_ylim()[1]
@@ -670,39 +684,76 @@ def create_legend_anchors(axis, cluster_of_ks, legend_size):
     return lgd
 
 
-def save_anchor_cluster_plot(fig_corr, fig_uncorr, ax_corr, ax_uncorr, species, latin_names,
-                             correction_table_available, cluster_of_ks, output, round_number):
+def plot_anchor_cluster_figure(species, latin_names, x_max_lim, y_max_lim, anchor_ks_list, anchors_weights,
+                               cluster_of_ks, bin_width, max_ks_para, peak_stats, correction_table,
+                               correction_table_available, consensus_peak_for_multiple_outgroups, color_list,
+                               plot_correction_arrows, log_scale=False):
+    """
+    Draws the rate-adjusted mixed plot with the anchor Ks clusters: the anchor Ks histogram in the background,
+    the clusters with their KDE lines and peak markers and, if available, the rate-adjusted divergence lines.
+
+    :param x_max_lim: upper limit of the x axis
+    :param y_max_lim: upper limit of the y axis (None to fit it to the histogram; ignored on a log Ks axis)
+    :param anchor_ks_list: anchor pair Ks values plotted as background histogram
+    :param anchors_weights: weights of the anchor pair Ks values
+    :param correction_table: adjustment results in DataFrame format (ignored if correction_table_available is False)
+    :param consensus_peak_for_multiple_outgroups: choice on how to deal with multiple adjustments for the same divergence
+    :param color_list: colors of the divergence lines
+    :param log_scale: boolean flag for a plot on a log Ks axis (default: False)
+    For the other parameters, see plot_clusters().
+    :return fig: figure object
+    :return axis: axis object
+    :return clusters_output: the output of plot_clusters()
+    """
+    if log_scale:
+        y_max_lim = None
+    fig, axis = fcPlot.generate_mixed_plot_figure(latin_names.get(species), x_max_lim, y_max_lim, "corrected",
+                    correction_table_available, plot_correction_arrows, colinearity_data=True, log_scale=log_scale)
+    fcPlot.plot_histogram_for_anchor_clustering(axis, anchor_ks_list, anchors_weights,
+                    fcPlot.get_bins(max_ks_para, bin_width, log_scale=log_scale), y_max_lim)
+    clusters_output = plot_clusters(axis, cluster_of_ks, bin_width, max_ks_para, peak_stats, correction_table_available,
+                                    plot_correction_arrows, log_scale=log_scale)
+    if correction_table_available:
+        fcPlot.plot_adjusted_divergences(correction_table, peak_stats, consensus_peak_for_multiple_outgroups, axis,
+                                         color_list, plot_correction_arrows)
+    return fig, axis, clusters_output
+
+
+def save_anchor_cluster_plot(fig, axis, species, correction_table_available, cluster_of_ks, output, round_number,
+                             log_scale=False):
     """
     This function must be called to save the figure of anchor clusters in order to adjust the figure layout:
     the plot area is shrunk to the left and some reasonable space is left on the right side for the legend.
 
-    :param fig_corr: figure object of the adjusted mixed distribution
-    :param fig_uncorr: figure object of the un-adjusted mixed distribution
-    :param ax_corr: axis object of the adjusted mixed distribution
-    :param ax_uncorr: axis object of the un-adjusted mixed distribution
+    :param fig: figure object of the adjusted mixed distribution
+    :param axis: axis object of the adjusted mixed distribution
     :param species: focal species
-    :param latin_names: dictionary of scientific names
     :param correction_table_available: boolean to state if the adjustment table data are available or not
     :param cluster_of_ks: dictionary that associates to each cluster its anchor Ks list
     :param output: output subfolder name where to store all pictures associated to paralogs analyses
     :param round_number: tag to state if it is the first or the second clustering round
            (allowed values: "first" or "second")
+    :param log_scale: boolean flag for a plot on a log Ks axis, saved with "_log" added to the filename (default: False)
     """
     if round_number == "first": # unfiltered
         figure_file_path = os.path.join("rate_adjustment", f"{species}", output, f"{_ANCHOR_CLUSTERS_UNFILTERED.format(species)}")
     elif round_number == "second": # filtered, only significant clusters
         figure_file_path = os.path.join("rate_adjustment", f"{species}", f"{_ANCHOR_CLUSTERS_FILTERED.format(species)}")
+    if log_scale:
+        figure_file_path = fcPlot.log_scale_filename(figure_file_path)
+        logging.info(f"Saving the same plot on a log Ks axis [{os.path.basename(figure_file_path)}]")
 
     if correction_table_available:
-        legend_size = fcPlot.define_legend_size(ax_corr)
-        chart_box = ax_corr.get_position()
-        ax_corr.set_position([chart_box.x0, chart_box.y0, chart_box.width*0.65, chart_box.height])
-        lgd = create_legend_anchors(ax_corr, cluster_of_ks, legend_size)
+        legend_size = fcPlot.define_legend_size(axis)
+        chart_box = axis.get_position()
+        axis.set_position([chart_box.x0, chart_box.y0, chart_box.width*0.65, chart_box.height])
+        lgd = create_legend_anchors(axis, cluster_of_ks, legend_size)
     
-        fig_corr.savefig(figure_file_path, bbox_extra_artists=(ax_corr, lgd, fig_corr._suptitle), bbox_inches="tight",
+        fig.savefig(figure_file_path, bbox_extra_artists=(axis, lgd, fig._suptitle), bbox_inches="tight",
                      transparent=True, format="pdf")
     else:
         # if not correction_table_available use a simpler layout with the legend
         # inside the plot and no right margin
-        lgd = ax_corr.legend(handlelength=1.5, loc="upper right")
-        fig_corr.savefig(figure_file_path, transparent=True, format="pdf")
+        lgd = axis.legend(handlelength=1.5, loc="upper right")
+        fig.savefig(figure_file_path, transparent=True, format="pdf")
+    plt.close(fig)

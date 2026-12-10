@@ -64,6 +64,7 @@ def lognormal_mixture(config_file, expert_config_file, paralog_tsv_file, anchors
     plot_correction_arrows = config.plot_correction_arrows()
     # Getting the statistical measure for how to determine the representative value of an ortholog distribution
     peak_stats = config.get_peak_stats() # default is mode (other option, median)
+    ks_plots_in_log_scale = config.get_ks_plots_in_log_scale() # also draw the plots on a log Ks axis (default: no)
     # Getting the choice on how to deal with the presence of multiple corrections for the same divergent pair
     consensus_peak_for_multiple_outgroups = config.get_consensus_peak_for_multiple_outgroups()
     
@@ -171,6 +172,17 @@ def lognormal_mixture(config_file, expert_config_file, paralog_tsv_file, anchors
     fig_rec_ret, axis_rec_ret = fcPlot.generate_mixed_plot_figure(latin_names.get(species), x_max_lim, y_lim, "corrected",
                     correction_table_available, plot_correction_arrows, reciprocal_retention_data=True, num_gfs=num_gfs, rank_type=rank_type)
 
+    # Same plots on a log Ks axis, if required; the y-axis limit from the config is meant for the linear plots, so it's not used
+    axis_para_log, axis_colin_log, axis_rec_ret_log = None, None, None
+    if ks_plots_in_log_scale:
+        log_bin_list = fcPlot.get_bins(max_ks_para, bin_width_para, log_scale=True)
+        fig_para_log, axis_para_log = fcPlot.generate_mixed_plot_figure(latin_names.get(species), x_max_lim, None, "corrected",
+                        correction_table_available, plot_correction_arrows, paranome_data=True, log_scale=True)
+        fig_colin_log, axis_colin_log = fcPlot.generate_mixed_plot_figure(latin_names.get(species), x_max_lim, None, "corrected",
+                        correction_table_available, plot_correction_arrows, colinearity_data=True, log_scale=True)
+        fig_rec_ret_log, axis_rec_ret_log = fcPlot.generate_mixed_plot_figure(latin_names.get(species), x_max_lim, None, "corrected",
+                        correction_table_available, plot_correction_arrows, reciprocal_retention_data=True, num_gfs=num_gfs, rank_type=rank_type, log_scale=True)
+
     if paranome_analysis:
         parameter_table = []
         with open (os.path.join("rate_adjustment", f"{species}", subfolder, _LMM_PARAMETERS_FILENAME_TXT.format(species, "paranome")), "w+") as outfile:
@@ -182,11 +194,16 @@ def lognormal_mixture(config_file, expert_config_file, paralog_tsv_file, anchors
             # Setting the plot height based on tallest histogram bin
             if y_lim is None:
                 fcPlot.set_mixed_plot_height(axis_para, y_lim, hist_paranome)
+            if ks_plots_in_log_scale:
+                hist_paranome_log = fcPlot.plot_histogram("Whole-paranome", axis_para_log, paranome_list, log_bin_list,
+                                            bin_width_para, max_ks_para, kde_bandwidth_modifier, paranome_weights, plot_kde=False, log_scale=True)
+                fcPlot.set_mixed_plot_height(axis_para_log, None, hist_paranome_log)
 
             best_model_paranome, letter_to_peak_dict_para = fcLMM.lmm(
                     fig_para, x_max_lim, "paralogs", paranome_df, species, axis_para, (0, max_ks_EM), min_ks_anchors,
                     (1, max_num_comp), arange(-10, max_ks_EM + bin_width_para, bin_width_para), bin_width_para, max_EM_iterations, num_EM_initializations,
-                    output_dir, outfile, parameter_table, "paranome", peak_stats, correction_table_available, plot_correction_arrows)
+                    output_dir, outfile, parameter_table, "paranome", peak_stats, correction_table_available, plot_correction_arrows,
+                    axis_log=axis_para_log)
         
             # Generating tabular text file with all model parameters 
             fcLMM.make_parameter_table_file(parameter_table, species, "paranome")
@@ -218,11 +235,16 @@ def lognormal_mixture(config_file, expert_config_file, paralog_tsv_file, anchors
             # Setting the plot height based on tallest histogram bin
             if y_lim is None:
                 fcPlot.set_mixed_plot_height(axis_colin, y_lim, hist_anchors)
+            if ks_plots_in_log_scale:
+                hist_anchors_log = fcPlot.plot_histogram("Anchor pairs", axis_colin_log, anchors_list_filtered, log_bin_list, bin_width_para,
+                                            max_ks_para, kde_bandwidth_modifier, anchors_weights_filtered, color=COLOR_ANCHOR_HISTOGRAM, plot_kde=False, log_scale=True)
+                fcPlot.set_mixed_plot_height(axis_colin_log, None, hist_anchors_log)
 
             best_model_anchors, letter_to_peak_dict_anchors = fcLMM.lmm(
                     fig_colin, x_max_lim, "anchor pairs", anchors_df, species, axis_colin, (0, max_ks_EM), min_ks_anchors,
                     (1, max_num_comp), arange(-10, max_ks_EM + bin_width_para, bin_width_para), bin_width_para, max_EM_iterations, num_EM_initializations,
-                    output_dir, outfile, parameter_table, "anchors", peak_stats, correction_table_available, plot_correction_arrows)
+                    output_dir, outfile, parameter_table, "anchors", peak_stats, correction_table_available, plot_correction_arrows,
+                    axis_log=axis_colin_log)
 
             # Generating tabular text file with all model parameters 
             fcLMM.make_parameter_table_file(parameter_table, species, "anchors")
@@ -248,11 +270,16 @@ def lognormal_mixture(config_file, expert_config_file, paralog_tsv_file, anchors
             # Setting the plot height based on tallest histogram bin
             if y_lim is None:
                 fcPlot.set_mixed_plot_height(axis_rec_ret, y_lim, hist_rec_ret)
+            if ks_plots_in_log_scale:
+                hist_rec_ret_log = fcPlot.plot_histogram("Reciprocally retained paralogs", axis_rec_ret_log, rec_ret_list, log_bin_list,
+                               bin_width_para, max_ks_para, kde_bandwidth_modifier, rec_ret_weights, color=COLOR_REC_RET_HISTOGRAM, plot_kde=False, log_scale=True)
+                fcPlot.set_mixed_plot_height(axis_rec_ret_log, None, hist_rec_ret_log)
 
             best_model_rec_ret, letter_to_peak_dict_recret = fcLMM.lmm(
                     fig_rec_ret, x_max_lim, "reciprocally retained", recret_df, species, axis_rec_ret, (0, max_ks_EM), min_ks_anchors,
                     (1, max_num_comp), arange(-10, max_ks_EM + bin_width_para, bin_width_para), bin_width_para, max_EM_iterations, num_EM_initializations,
-                    output_dir, outfile, parameter_table, "recret", peak_stats, correction_table_available, plot_correction_arrows)
+                    output_dir, outfile, parameter_table, "recret", peak_stats, correction_table_available, plot_correction_arrows,
+                    axis_log=axis_rec_ret_log)
         
             # Generating tabular text file with all model parameters 
             fcLMM.make_parameter_table_file(parameter_table, species, "recret")
@@ -263,11 +290,12 @@ def lognormal_mixture(config_file, expert_config_file, paralog_tsv_file, anchors
                                              letter_to_peak_dict_recret, correction_table)
         logging.info("Done")
 
-    for axis in [axis_para, axis_colin, axis_rec_ret]:
+    for axis in [axis_para, axis_colin, axis_rec_ret, axis_para_log, axis_colin_log, axis_rec_ret_log]:
+        if axis is None:
+            continue
         # PLOTTING THE ORTHOLOG DIVERGENCE LINES
         if correction_table_available:
-            dummy_fig, dummy_axis = plt.subplots()
-            fcPlot.plot_divergences(correction_table, peak_stats, consensus_peak_for_multiple_outgroups, dummy_axis, axis, color_list, plot_correction_arrows)
+            fcPlot.plot_adjusted_divergences(correction_table, peak_stats, consensus_peak_for_multiple_outgroups, axis, color_list, plot_correction_arrows)
 
     logging.info("")
 
@@ -280,6 +308,17 @@ def lognormal_mixture(config_file, expert_config_file, paralog_tsv_file, anchors
     if reciprocal_retention_analysis:
         fcLMM.save_lmm(fig_rec_ret, axis_rec_ret, species, best_model_rec_ret, f"recret", correction_table_available)
         logging.info(f"Saved PDF figure of lognormal mixture model [{_LMM_MIXED_ADJUSTED_PLOT_FILENAME.format(species, 'recret')}]")
+
+    if ks_plots_in_log_scale:
+        if paranome_analysis:
+            fcLMM.save_lmm(fig_para_log, axis_para_log, species, best_model_paranome, "paranome", correction_table_available, log_scale=True)
+            logging.info(f"Saved PDF figure of lognormal mixture model on a log Ks axis [{fcPlot.log_scale_filename(_LMM_MIXED_ADJUSTED_PLOT_FILENAME.format(species, 'paranome'))}]")
+        if colinearity_analysis:
+            fcLMM.save_lmm(fig_colin_log, axis_colin_log, species, best_model_anchors, "anchors", correction_table_available, log_scale=True)
+            logging.info(f"Saved PDF figure of lognormal mixture model on a log Ks axis [{fcPlot.log_scale_filename(_LMM_MIXED_ADJUSTED_PLOT_FILENAME.format(species, 'anchors'))}]")
+        if reciprocal_retention_analysis:
+            fcLMM.save_lmm(fig_rec_ret_log, axis_rec_ret_log, species, best_model_rec_ret, "recret", correction_table_available, log_scale=True)
+            logging.info(f"Saved PDF figure of lognormal mixture model on a log Ks axis [{fcPlot.log_scale_filename(_LMM_MIXED_ADJUSTED_PLOT_FILENAME.format(species, 'recret'))}]")
 
     logging.info("")
     logging.info("All done")
