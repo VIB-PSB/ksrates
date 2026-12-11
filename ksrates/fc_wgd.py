@@ -467,24 +467,31 @@ def ks_paralogs_rec_ret(species_name, cds_fasta, latin_name, custom_recret_gfs, 
                 fcRecRet_OMCL.translate_focal_fasta_for_recret(species_name, cds_fasta, focal_species_aa_filepath)
                 
                 # Generate homology search table, or reuse an older one provided by user
+                bpo_filepath = parsed_homology_table
                 if parsed_homology_table == "":
                     # Merge all FASTAs for diamond search
                     merged_fasta_outpath = fcRecRet_OMCL.merge_all_amino_fasta_for_recret(species_name, focal_species_aa_filepath,
                                                                                     orthomcl_outdir_focal, original_37_fasta_dir_targz)
-                    # Run diamond on merged files
-                    dmd_homology_table_filepath = fcRecRet_OMCL.make_homology_table_for_orthomcl(species_name, orthomcl_outdir_focal, 
-                                                        n_threads, merged_fasta_outpath)
+                    if not use_original_orthomcl_version:
+                        # Run diamond on merged files, parsing its output on the fly into the BPO file for OrthoMCLight mode 4
+                        bpo_filepath = fcRecRet_OMCL.make_bpo_file_for_orthomclight(species_name, orthomcl_outdir_focal,
+                                                                                   n_threads, merged_fasta_outpath)
+                        dmd_homology_table_filepath = ""
+                    else:
+                        # Run diamond on merged files; the original OrthoMCL parses the table itself (mode 3)
+                        dmd_homology_table_filepath = fcRecRet_OMCL.make_homology_table_for_orthomcl(species_name, orthomcl_outdir_focal,
+                                                            n_threads, merged_fasta_outpath)
                 # Else skip diamond if user provided an existing PARSED homology table (BPO file) generated in a previous OrthoMCL run
                 elif parsed_homology_table != "":
                     logging.info(f"Skipping diamond and using user-provided parsed homology table (BPO file) generated during a previous OrthoMCL run:")
                     logging.info(f"{parsed_homology_table}")
                     dmd_homology_table_filepath = ""
                 logging.info("")
-                
+
                 # Run OrthoMCL
-                fcRecRet_OMCL.generate_gfs_orthomcl(species_name, focal_species_aa_filepath, original_37_fasta_dir_targz, orthomcl_output_renamed_path, 
+                fcRecRet_OMCL.generate_gfs_orthomcl(species_name, focal_species_aa_filepath, original_37_fasta_dir_targz, orthomcl_output_renamed_path,
                                                orthomcl_outdir_focal, n_threads, orthomcl_inflation,
-                                               dmd_homology_table_filepath, parsed_homology_table, use_original_orthomcl_version)
+                                               dmd_homology_table_filepath, bpo_filepath, use_original_orthomcl_version)
             logging.info("")
             
             # 2) Match original top GFs to newly obtained OrthoMCL GFs

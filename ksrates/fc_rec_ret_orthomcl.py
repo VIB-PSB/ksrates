@@ -11,6 +11,11 @@ from Bio import SeqIO
 from ksrates.utils import translate_cds
 from wgd_ksrates.utils import read_fasta
 import shutil
+import tempfile
+
+# E-value cutoff of OrthoMCL (default pv_cutoff of OrthoMCL v1.4 and OrthoMCLight): the hits above it are discarded
+# when the homology table is parsed, so diamond does not report them in the first place
+ORTHOMCL_EVALUE_CUTOFF = 1e-5
 
 original_37_names =     {'alyr37':'Arabidopsis lyrata',   'atha37':'Arabidopsis thaliana',  'atri37':'Amborella trichopoda',  'bdis37':'Brachypodium distachyon', \
                          'brap37':'Brassica rapa',        'cari37':'Cicer arietinum',       'ccaj37':'Cajanus cajan',         'clan37':'Citrullus lanatus', \
@@ -160,10 +165,11 @@ def run_diamond_search(database_filepath, merged_fasta_file, dmd_homology_table_
     :param n_threads: number of threads to use for blastp
     :pram max_target_seqs: max number of target sequences per query to report alignments for [default: 750]
     """
-    # Define homology search command    
-    command = ["diamond", "blastp", '-d', database_filepath, '-q', merged_fasta_file, 
+    # Define homology search command
+    command = ["diamond", "blastp", '-d', database_filepath, '-q', merged_fasta_file,
                "-o", dmd_homology_table_filepath,
-               "--threads", str(n_threads), "--max-target-seqs", str(max_target_seqs)]
+               "--threads", str(n_threads), "--max-target-seqs", str(max_target_seqs),
+               "--evalue", str(ORTHOMCL_EVALUE_CUTOFF)]
     logging.info(' '.join(command))
     logging.info("")
     
@@ -268,13 +274,16 @@ def run_orthomcl_command(homology_search_table, parsed_homology_table,
         command = [orthomcl_executable, "--mode", "3", \
                                 "--blast_file", homology_search_table, \
                                 "--gg_file", output_all_gg_file, \
-                                "--inflation", str(inflation)]
-    # Else if user provided existing parsed homology table, skip parsing and run directly MCL (OrthoMCL mode: 4)
+                                "--inflation", str(inflation), \
+                                "--pv_cutoff", str(ORTHOMCL_EVALUE_CUTOFF)]
+    # Else if a parsed homology table is provided (made by make_bpo_file_for_orthomclight, or by an earlier run
+    # and given by the user), skip parsing and run directly MCL (OrthoMCL mode: 4)
     elif parsed_homology_table != "":
         command = [orthomcl_executable, "--mode", "4", \
                                 "--bpo_file", parsed_homology_table, \
                                 "--gg_file", output_all_gg_file, \
-                                "--inflation", str(inflation)]
+                                "--inflation", str(inflation), \
+                                "--pv_cutoff", str(ORTHOMCL_EVALUE_CUTOFF)]
     logging.info(' '.join(command))
     logging.info("")
     
@@ -408,14 +417,127 @@ def make_homology_table_for_orthomcl(species_name, orthomcl_outdir_focal,
     return dmd_homology_table_filepath
 
 
+def get_bpo_filepaths(species_name, orthomcl_outdir_focal):
+    """
+    Returns the paths of the parsed homology table (BPO file) made for OrthoMCLight and of the two index files
+    that OrthoMCLight writes next to it in mode 4 (named after the BPO file by OrthoMCLight itself).
+
+    :param species_name: focal species' name
+    :param orthomcl_outdir_focal: directory of OrthoMCL output for focal species
+    :return: paths of the BPO file, of its line index (_bpo.idx) and of its query index (_bpo.se)
+    """
+    bpo_stem = os.path.join(orthomcl_outdir_focal, f"{species_name}_original_37")
+    return f"{bpo_stem}.bpo", f"{bpo_stem}_bpo.idx", f"{bpo_stem}_bpo.se"
+
+
+def run_orthomclight_blast_parse(homology_table_source, bpo_filepath, stdin=None):
+    """
+    Starts the parser of OrthoMCLight (blast_parse of orthomclight_module.pm, the same code that OrthoMCLight
+    runs in mode 3), which turns a diamond table into the BPO file. Calling it directly gives the same BPO file
+    as mode 3, without OrthoMCLight having to read a diamond table saved on disk.
+
+    :param homology_table_source: path of the diamond table, or "/dev/stdin" to read it from stdin
+    :param bpo_filepath: output path of the BPO file
+    :param stdin: stdin of the parser (e.g. the stdout of diamond), or None
+    :return: the parser process
+    """
+    orthomclight_dir = os.path.dirname(shutil.which("orthomclight.pl"))
+    command = ["perl", "-I", orthomclight_dir, "-Morthomclight_module",
+               "-e", "blast_parse($ARGV[0], $ARGV[1], $ARGV[2], {}, {})",
+               homology_table_source, bpo_filepath, str(ORTHOMCL_EVALUE_CUTOFF)]
+    return subprocess.Popen(command, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding='utf-8')
+
+
+def make_bpo_file_for_orthomclight(species_name, orthomcl_outdir_focal, n_threads, merged_fasta_outpath,
+                                   max_target_seqs=750):
+    """
+    Makes the parsed homology table (BPO file) for OrthoMCLight mode 4. The output of diamond goes straight
+    into the parser of OrthoMCLight, so the diamond table is never written to disk: the BPO file is the
+    same as the one made by mode 3, but only one large file exists instead of two, and it is written once.
+    A diamond table left by an earlier run is parsed instead of running diamond again.
+    The BPO file is written under a temporary name and renamed when complete; the index files of an earlier
+    OrthoMCLight run are removed, since they may be incomplete (OrthoMCLight reuses them when they exist).
+
+    :param species_name: focal species' name
+    :param orthomcl_outdir_focal: directory of OrthoMCL output for focal species
+    :param n_threads: number of threads used to parallelize diamond
+    :param merged_fasta_outpath: file of merged 38 aminoacidic FASTAs
+    :param max_target_seqs: max number of target sequences per query to report alignments for [default: 750]
+    :return: path of the BPO file
+    """
+    bpo_filepath, bpo_idx_filepath, bpo_se_filepath = get_bpo_filepaths(species_name, orthomcl_outdir_focal)
+    for index_filepath in (bpo_idx_filepath, bpo_se_filepath):
+        if os.path.exists(index_filepath):
+            os.remove(index_filepath)
+
+    if os.path.exists(bpo_filepath):
+        logging.info(f"Parsed homology table (BPO file) [{os.path.basename(bpo_filepath)}] already exists.")
+        return bpo_filepath
+    bpo_tmp_filepath = f"{bpo_filepath}.tmp"
+
+    dmd_homology_table_filepath = os.path.join(orthomcl_outdir_focal, f"{species_name}_original_37.dmd.tsv")
+    if os.path.exists(dmd_homology_table_filepath):
+        logging.info(f"diamond homology table [{os.path.basename(dmd_homology_table_filepath)}] already exists, "
+                     f"parsing it into the BPO file [{os.path.basename(bpo_filepath)}]")
+        parser = run_orthomclight_blast_parse(dmd_homology_table_filepath, bpo_tmp_filepath)
+        parser_output = parser.communicate()[0].strip()
+        diamond_returncode, diamond_err = 0, ""
+    else:
+        database_filepath = os.path.join(orthomcl_outdir_focal, f"{species_name}_original_37.dmnd")
+        if os.path.exists(database_filepath):
+            logging.info(f"diamond database file [{os.path.basename(database_filepath)}] already exists.")
+        else:
+            logging.info(f"diamond database file [{os.path.basename(database_filepath)}] not found, will generate it")
+            run_diamond_makedb(merged_fasta_outpath, database_filepath, n_threads)
+            logging.info("")
+
+        # Without "-o", diamond writes the table to stdout, which is the stdin of the parser
+        command = ["diamond", "blastp", '-d', database_filepath, '-q', merged_fasta_outpath,
+                   "--threads", str(n_threads), "--max-target-seqs", str(max_target_seqs),
+                   "--evalue", str(ORTHOMCL_EVALUE_CUTOFF)]
+        logging.info(f"diamond homology search, parsed on the fly into the BPO file [{os.path.basename(bpo_filepath)}]:")
+        logging.info(' '.join(command) + " | blast_parse (orthomclight_module.pm)")
+        logging.info("")
+        # The log of diamond goes to a temporary file: a pipe could fill up and block diamond
+        with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as diamond_log:
+            diamond = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=diamond_log)
+            parser = run_orthomclight_blast_parse("/dev/stdin", bpo_tmp_filepath, stdin=diamond.stdout)
+            diamond.stdout.close()  # only the parser reads it, so that diamond gets SIGPIPE if the parser dies
+            parser_output = parser.communicate()[0].strip()
+            diamond_returncode = diamond.wait()
+            diamond_log.seek(0)
+            diamond_err = diamond_log.read().strip()
+        if diamond_err: # NOTE: stdErr captures the actual log output
+            logging.error("diamond blastp standard error output:\n" + diamond_err)
+
+    if parser_output:
+        logging.info("OrthoMCLight blast_parse output:\n" + parser_output)
+    if diamond_returncode != 0 or parser.returncode != 0:
+        if diamond_returncode != 0:
+            logging.error(f"diamond blastp execution failed with return code: {diamond_returncode}")
+            if diamond_returncode == -11:
+                logging.error("This looks like a segmentation fault, you may want to look for and "
+                            "remove any core dump files (core.*).")
+                logging.error("Try to increase the memory and/or lower the number of threads.")
+        if parser.returncode != 0:
+            logging.error(f"Parsing of the diamond table by OrthoMCLight failed with return code: {parser.returncode}")
+        # Remove output file as it is likely incomplete or broken
+        if os.path.exists(bpo_tmp_filepath):
+            os.remove(bpo_tmp_filepath)
+        logging.error("Exiting.")
+        sys.exit(1)
+    os.rename(bpo_tmp_filepath, bpo_filepath)
+    return bpo_filepath
+
+
 def generate_gfs_orthomcl(species_name, focal_species_aa_filepath, original_37_fasta_dir_targz, orthomcl_output_renamed_path, 
                           orthomcl_outdir_focal, n_threads, inflation, dmd_homology_table_filepath,
                           parsed_homology_table_filepath, use_original_orthomcl_version):
     """
     Generates the "all.gg" file needed by OrthoMCL, which contains all gene IDs per FASTA.
     Runs OrthoMCL: either mode 3 accepting as input the homology search table, or mode 4 
-    accepting as input the already parsed version of the homology table (BPO file) generated
-    in a previous OrthoMCL run, if user has provided it.
+    accepting as input the already parsed version of the homology table (BPO file), made by
+    make_bpo_file_for_orthomclight or generated in a previous OrthoMCL run and provided by the user.
     
     :param species_name: focal species' name
     :param focal_species_aa_filepath: filepath for the outputed translated focal species' FASTA
@@ -425,8 +547,8 @@ def generate_gfs_orthomcl(species_name, focal_species_aa_filepath, original_37_f
     :param n_threads: number of threads used to parallelize diamond
     :param inflation: OrthoMCL parameter for cluster granularity [default: 1.5]
     :param dmd_homology_table_filepath: path to homology search table
-    :param parsed_homology_table_filepath: user-provided path to existing parse homology table (BPO file)
-    """    
+    :param parsed_homology_table_filepath: path to existing parsed homology table (BPO file), or "" for mode 3
+    """
     # - Make all.gg file for OrthoMCL
     output_all_gg_file = os.path.join(orthomcl_outdir_focal, "all.gg")
     if os.path.exists(output_all_gg_file) and os.path.getsize(output_all_gg_file) != 0:
@@ -1080,8 +1202,9 @@ def remove_orthomcl_intermediate_files(species_name, orthomcl_outdir_focal, foca
     - the tables of the matched GFs [<species>_matched_*.tsv] and the reconstructed GFs [<species>_rec_ret_*.mcl.tsv];
     - the OrthoMCL parameter log, moved out of the OrthoMCL working directory and named after it
       [<species>_orthomcl_parameter_<working directory>.log, e.g. <species>_orthomcl_parameter_Sep_28.log].
-    What is removed: the diamond table and database, the merged and focal FASTA files, all.gg and the OrthoMCL
-    working directory (named after the date of the run, e.g. Sep_28), which holds the BPO file.
+    What is removed: the diamond table and database, the parsed homology table (BPO file) with its index files,
+    the merged and focal FASTA files, all.gg and the OrthoMCL working directory (named after the date of the run,
+    e.g. Sep_28), which holds the BPO file of a mode 3 run.
     Nothing is removed if the OrthoMCL orthogroups file is missing, since the working directory holds its original.
 
     :param species_name: name or ID of the focal species
@@ -1120,6 +1243,9 @@ def remove_orthomcl_intermediate_files(species_name, orthomcl_outdir_focal, foca
     for filename in (f"{species_name}_original_37.dmd.tsv", f"{species_name}_original_37.dmnd",
                      f"{species_name}_original_37.faa", "all.gg"):
         path = os.path.join(orthomcl_outdir_focal, filename)
+        if os.path.isfile(path):
+            to_remove.append(path)
+    for path in get_bpo_filepaths(species_name, orthomcl_outdir_focal):
         if os.path.isfile(path):
             to_remove.append(path)
     if os.path.isfile(focal_species_aa_filepath) and os.path.dirname(os.path.abspath(focal_species_aa_filepath)) == os.path.abspath(orthomcl_outdir_focal):
