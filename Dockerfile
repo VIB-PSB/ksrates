@@ -44,9 +44,9 @@ RUN tar -xzf paml4.9j.tgz && cd paml4.9j/src && make -f Makefile && \
 RUN wget http://github.com/bbuchfink/diamond/releases/download/v2.1.9/diamond-linux64.tar.gz && \
     tar -xzf diamond-linux64.tar.gz && mv diamond /bin
 
-# Install OrthoMCLight
-RUN wget https://raw.githubusercontent.com/VIB-PSB/OrthoMCLight/v1.0.0/orthomclight.pl -P /bin && \
-    wget https://raw.githubusercontent.com/VIB-PSB/OrthoMCLight/v1.0.0/orthomclight_module.pm -P /bin && \
+# Install OrthoMCLight (pinned release, so that each image records which version it contains)
+RUN wget https://raw.githubusercontent.com/VIB-PSB/OrthoMCLight/v1.1.0/orthomclight.pl -P /bin && \
+    wget https://raw.githubusercontent.com/VIB-PSB/OrthoMCLight/v1.1.0/orthomclight_module.pm -P /bin && \
     chmod a+rx /usr/bin/orthomclight*
 
 # sqld (libSQL server) for the Ks database feature - fetched directly from the GitHub
