@@ -45,8 +45,8 @@ RUN wget http://github.com/bbuchfink/diamond/releases/download/v2.1.9/diamond-li
     tar -xzf diamond-linux64.tar.gz && mv diamond /bin
 
 # Install OrthoMCLight
-RUN wget https://raw.githubusercontent.com/VIB-PSB/OrthoMCLight/main/orthomclight.pl -P /bin && \
-    wget https://raw.githubusercontent.com/VIB-PSB/OrthoMCLight/main/orthomclight_module.pm -P /bin && \
+RUN wget https://raw.githubusercontent.com/VIB-PSB/OrthoMCLight/v1.0.0/orthomclight.pl -P /bin && \
+    wget https://raw.githubusercontent.com/VIB-PSB/OrthoMCLight/v1.0.0/orthomclight_module.pm -P /bin && \
     chmod a+rx /usr/bin/orthomclight*
 
 # sqld (libSQL server) for the Ks database feature - fetched directly from the GitHub
