@@ -39,8 +39,8 @@ The process of obtaining reciprocally retained gene families for the focal speci
 .. note ::
     If running the pipeline *outside* the container, make sure your *ksrates* :ref:`manual installation <manual_installation>` included the step downloading file ``original_angiosperm_sequences.tar.gz``.
 
-#. **Homology search**: execute diamond on the merged sequences from the focal species' FASTA file and the FASTA files originally used for the 37 angiosperms in Li et al. (2016)
-#. **Gene family clustering**: execute OrthoMCL on the generated diamond table
+#. **Homology search**: execute diamond on the merged sequences from the focal species' FASTA file and the FASTA files originally used for the 37 angiosperms in Li et al. (2016); its output is parsed on the fly into the "blast parse output" (BPO) format of OrthoMCL
+#. **Gene family clustering**: execute OrthoMCL on the BPO file
 #. **Matching gene families**: match the original top 2000 gene families in the ranking to the newly generated OrthoMCL families, based on shared gene IDs from the 37 angiosperms. Note that an original gene family may match multiple new gene families.
 #. **Retaining good matches**: keep only the well-matched gene families, i.e. those introducing zero or few extra genes belonging to the 37 angiosperms;
 #. **Reconstructing gene families**: in case of multiple well-matched gene families, merge them to reconstruct the top gene family
@@ -50,29 +50,34 @@ The process of obtaining reciprocally retained gene families for the focal speci
 Runtime, memory and space usage
 ===============================
 
-Compared to the ``paranome`` or ``collinearity`` analyses, the ``reciprocal_retention`` pipeline requires longer runtime (about a day), larger memory usage during execution (about 40 GB) and larger writing space for temporary output files (at least 50 GB).
+Compared to the ``paranome`` or ``collinearity`` analyses, the ``reciprocal_retention`` pipeline requires longer runtime (a few hours), larger memory usage during execution (about 40 GB) and larger writing space for temporary output files (about 30 GB).
 It is therefore recommended to check the space availability on disk in advance, execute the pipeline on a computer cluster with parallelization and remove heavy temporary files after completion.
 
 .. note::
     Users may want to initially run only the whole-paranome and anchor pairs analyses in order to obtain prompter results; the reciprocal retention analysis can be activated in a subsequent run by setting ``reciprocal_retention = yes`` in the *ksrates* configuration file.
 
-The diamond step, taking as input tens of angiosperm FASTA files (focal species plus 37 angosperms), generates an output file of 21 GB. This file can be deleted once the reciprocal retention pipeline is completed. The file location for the ``example`` dataset is ``paralog_distributions/wgd_elaeis/reciprocal_retention/orthomcl/elaeis_original_37.dmd.tsv``.
+The diamond step, taking as input tens of angiosperm FASTA files (focal species plus 37 angiosperms), generates a table of about 21 GB. This table is not written to disk: diamond's output is passed directly to the parser of OrthoMCLight, which writes it as the "blast parse output" (BPO) file read by OrthoMCL (of similar size). The BPO file and the two index files OrthoMCL makes from it can be deleted once the reciprocal retention pipeline is completed. The file location for the ``example`` dataset is ``paralog_distributions/wgd_elaeis/reciprocal_retention/orthomcl/elaeis_original_37.bpo``.
 
-The OrthoMCL step, taking as input the diamond table, generates within the ``tmp`` subdirectory the "blast parse output" (BPO) output file, which occupies the same space as the diamond table (i.e. 21 GB). This file can be deleted once the reciprocal retention pipeline is completed. The file location for the ``example`` dataset is ``paralog_distributions/wgd_elaeis/reciprocal_retention/orthomcl/May_16/tmp/all.bpo``.
+With the original OrthoMCL v1.4 (``use_original_orthomcl_version = yes``), the diamond table is instead written to disk (``elaeis_original_37.dmd.tsv``) and OrthoMCL parses it into a second file of the same size within the ``tmp`` subdirectory of its working directory (e.g. ``May_16/tmp/all.bpo``).
 
 For simplicity, the deletion of most intermediate files can be automatically executed by setting ``remove_reciprocal_retention_orthomcl_files = yes`` in the expert configuration file (off by default). The OrthoMCL orthogroups (``<species>_original_37.orthomcl.out``), the table of the matched/reconstructed gene families and the OrthoMCL parameter logs are instead kept for inspection and to allow follow-up analyses to run with another set of reciprocally retained gene families (i.e. *num_reciprocally_retained_gfs*) without repeating the expensive OrthoMCL step.
 
 Note on OrthoMCL implementation
 ===============================
 
-OrthoMCL v1.4 was chosen over other tools (e.g. OrthoFinder) to be consistent with the software choice made in the original publication that generated the core-angiosperm gene families (Li et al., 2016). We however make use of an edited version, called `OrthoMCLight <https://github.com/VIB-PSB/OrthoMCLight>`__, where a few optimizations have reduced memory requirement from 100 GB to 40 GB and the runtime from several days to about a day. This was achieved by changing the following:
+OrthoMCL v1.4 was chosen over other tools (e.g. OrthoFinder) to be consistent with the software choice made in the original publication that generated the core-angiosperm gene families (Li et al., 2016). We however make use of an edited version, called `OrthoMCLight <https://github.com/VIB-PSB/OrthoMCLight>`__, where some optimizations have reduced memory requirement from 100 GB to 40 GB and the runtime from several days to a few hours. This was achieved by changing the following:
 
-- The ``blast_parse`` subroutine avoids loading the entire diamond table into memory and instead processes it line by line;
-- Multi-threading is supported in the MCL step
+- The ``blast_parse`` subroutine avoids loading the entire diamond table into memory and instead processes it line by line (since v1.0.0);
+- Multi-threading is supported in the MCL step (since v1.0.0);
+- The ortholog search collects the best hits of every gene in a single pass over the BPO file, instead of reading the file again for every species pair (since v1.1.0).
 
-Both OrthoMCL mode 3 and 4 are available. Mode 3 is always performed at first execution of the reciprocal retention analysis and by default also from the second execution on: it takes as input the diamond homology table, it parses it into a "blast parse output" (BPO) format typical of OrthoMCL v1.4 and finally runs MCL. Mode 4 instead accepts directly the parsed table file and then runs MCL; if the parsed table has already been generated in a previous *ksrates* run, the user can provide its filepath through option ``--parsed-homology-table`` when running command ``paralogs-ks``.
+Since *ksrates* v2.5.0, OrthoMCLight is run in mode 4, which accepts directly the parsed table (BPO) file and then runs MCL. The BPO file is made from diamond's output by the ``blast_parse`` subroutine of OrthoMCLight itself, so it has the same format as the one that mode 3 would make from a diamond table saved on disk. Up to v2.4.0, mode 3 was used, with the diamond table written to disk.
 
-Compatibility with the original OrthoMCL v1.4 software is supported through the expert configuration file (``use_original_orthomcl_version``).
+Since *ksrates* v2.5.0, diamond applies the 1e-5 e-value cutoff itself, so the BPO file can differ in a few hits whose e-value sits right at the cutoff. Up to v2.4.0, diamond reported hits up to its default e-value of 1e-3, and OrthoMCLight discarded those above 1e-5 while parsing the diamond table. In practice this makes a negligible difference to the orthogroups and none to the resulting reciprocally retained gene families.
+
+If the BPO file (or a diamond table) is found from an interrupted earlier run, it is reused instead of running diamond again. A parsed table generated in a previous *ksrates* run can also be provided through option ``--parsed-homology-table`` when running command ``paralogs-ks``. With the original OrthoMCL v1.4, mode 3 is used: it takes as input the diamond homology table, it parses it into the BPO format and finally runs MCL.
+
+*ksrates* installs a fixed OrthoMCLight release (currently v1.1.0) in its container. Compatibility with the original OrthoMCL v1.4 software is supported through the expert configuration file (``use_original_orthomcl_version``).
 
 
 Feedback
