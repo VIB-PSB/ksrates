@@ -134,8 +134,8 @@ def run_diamond_makedb(merged_fasta_file, database_filepath, n_threads):
         err = sp.stderr.strip()
         if out:
             logging.info("diamond makedb output:\n" + out)
-        if err:
-            logging.error("diamond makedb standard error output:\n" + err)
+        if err:  # diamond writes its normal log (banner, progress) to stderr: not an error when it succeeds
+            logging.info("diamond makedb log:\n" + err)
     
     except subprocess.CalledProcessError as e:
         logging.error(f"diamond makedb execution failed with return code: {e.returncode}")
@@ -179,8 +179,8 @@ def run_diamond_search(database_filepath, merged_fasta_file, dmd_homology_table_
         err = sp.stderr.strip()
         if out:
             logging.info("diamond blastp output:\n" + out)
-        if err: # NOTE: stdErr captures the actual log output
-            logging.error("diamond blastp standard error output:\n" + err)
+        if err:  # diamond writes its normal log (banner, progress) to stderr: not an error when it succeeds
+            logging.info("diamond blastp log:\n" + err)
             
     except subprocess.CalledProcessError as e:
         logging.error(f"diamond blastp execution failed with return code: {e.returncode}")
@@ -507,8 +507,11 @@ def make_bpo_file_for_orthomclight(species_name, orthomcl_outdir_focal, n_thread
             diamond_returncode = diamond.wait()
             diamond_log.seek(0)
             diamond_err = diamond_log.read().strip()
-        if diamond_err: # NOTE: stdErr captures the actual log output
-            logging.error("diamond blastp standard error output:\n" + diamond_err)
+        if diamond_err:  # diamond writes its normal log (banner, progress) to stderr: an error only if it failed
+            if diamond_returncode == 0:
+                logging.info("diamond blastp log:\n" + diamond_err)
+            else:
+                logging.error("diamond blastp standard error output:\n" + diamond_err)
 
     if parser_output:
         logging.info("OrthoMCLight blast_parse output:\n" + parser_output)
