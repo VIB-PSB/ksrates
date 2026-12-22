@@ -41,7 +41,8 @@ class RemoveOrthomclIntermediateFilesTest(unittest.TestCase):
         write(os.path.join(self.dir, f"{SPECIES}_rec_ret_top_4000_ids.mcl.tsv"))
         # Files to remove
         for name in (f"{SPECIES}_original_37.dmd.tsv", f"{SPECIES}_original_37.dmnd", f"{SPECIES}_original_37.faa",
-                     "all.gg", "Sp1-translated.faa"):
+                     "all.gg", "Sp1-translated.faa",
+                     f"{SPECIES}_original_37.bpo", f"{SPECIES}_original_37_bpo.idx", f"{SPECIES}_original_37_bpo.se"):
             write(os.path.join(self.dir, name), "y" * 1000)
         write(os.path.join(self.dir, "Sep_1", "parameter.log"), "MCL Inflation  1.5\n")
         write(os.path.join(self.dir, "Sep_1", "all_orthomcl.out"), "y" * 1000)
@@ -73,8 +74,8 @@ class RemoveOrthomclIntermediateFilesTest(unittest.TestCase):
             self.assertEqual(f.read(), "MCL Inflation  1.5\n")
 
     def test_returns_the_freed_bytes(self):
-        # 5 files in the directory and 2 files in the working directory, 1000 bytes each; parameter.log is moved, not counted
-        self.assertEqual(self.clean(), 7000)
+        # 8 files in the directory and 2 files in the working directory, 1000 bytes each; parameter.log is moved, not counted
+        self.assertEqual(self.clean(), 10000)
 
     def test_nothing_is_removed_without_the_orthogroups_file(self):
         os.remove(self.orthomcl_out)

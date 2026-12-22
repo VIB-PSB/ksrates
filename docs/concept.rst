@@ -9,7 +9,7 @@ However, when the lineages involved exhibit different substitution rates, the va
 
 *ksrates* is an open-source tool offering a rate-adjustment strategy that brings all the distributions to a common *K*:sub:`S` scale by compensating for the differences in synonymous substitution rates relative to the species of interest, the focal species. The final mixed plot produced by *ksrates* features rate-adjusted positions of the ortholog *K*:sub:`S` estimates of species divergence times that help to clarify the phylogenetic placement of WGDs inferred in the focal species.
 
-For more detail about the methodology, please see the related `publication <https://doi.org/10.1093/bioinformatics/btab602>`__.
+For more detail about the methodology, please see the related publication (`Sensalari et al., 2022 <https://doi.org/10.1093/bioinformatics/btab602>`__).
 
 
 .. _`explained_example`:
@@ -31,7 +31,7 @@ Therefore, *ksrates* breaks down the input tree into *trios* composed of the foc
     The palm--asparagus divergence has no outgroup in this tree and thus can't be rate adjusted; to be able to do so one would need to extend the phylogeny with one additional species that can function as their outgroup, e.g. *Spirodela polyrhiza*: ``(((palm, rice), asparagus), spirodela)``. 
     By default, if more than one outgroup is available for a species pair, multiple rate-adjustments are performed and the mean among them is taken as consensus. For example, in the extended tree palm--rice would be adjusted both with ``asparagus`` and ``spirodela`` as the outgroup.
 
-The three ortholog *K*:sub:`S` distributions obtained from the ``palm, rice, asparagus`` trio are approximated to their estimated mode with associated standard deviation (Figure 1; for more details please refer to the `Supplementary Materials <https://www.biorxiv.org/content/10.1101/2021.02.28.433234v1.supplementary-material>`__ of our preprint).
+The three ortholog *K*:sub:`S` distributions obtained from the ``palm, rice, asparagus`` trio are approximated to their estimated mode with associated standard deviation (Figure 1; for more details please refer to the `Supplementary Materials <https://doi.org/10.1093/bioinformatics/btab602>`__ of our publication).
 
 .. figure:: _images/orthologs_distribution_trio.svg
     :align: center
