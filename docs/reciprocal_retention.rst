@@ -12,7 +12,7 @@ This pipeline implements the construction of paralog *K*:sub:`S` distributions o
 This "reciprocal retention" pattern is hypothesized to stem from dosage balance constraints.
 By targeting gene families known to expand in this manner, the analysis aims to mitigate the noise from SSDs and accentuate the signal of WGD peaks, analogously to what achieved with the construction of anchor pair *K*:sub:`S` distributions.
 
-A detailed explanation about the reciprocal retention pattern and the implementation of this method in *ksrates* is available in our preprint on `bioRxiv <https://doi.org/10.1101/2025.04.18.649489>`__.
+A detailed explanation about the reciprocal retention pattern and the implementation of this method in *ksrates* is available in our publication (`Tasdighian et al., 2026 <https://doi.org/10.1186/s13059-026-04032-y>`__).
 
 .. figure:: _images/mixed_palm_anchors_recret.svg
     :align: center
@@ -34,7 +34,7 @@ In *ksrates*, we utilize the set of gene families spanning up to the top 2000th 
 .. warning::
     It follows that this method is not applicable to taxonomic groups other than plants. Furthermore, as the set of reciprocally retained gene families has been derived solely from angiosperms, its suitability for non-angiosperm plants might also be debated.
 
-The process of obtaining reciprocally retained gene families for the focal species involves reconstructing them from scratch using a clustering algorithm, encompassing the following steps (for comprehensive details, please consult our preprint's Methods section):
+The process of obtaining reciprocally retained gene families for the focal species involves reconstructing them from scratch using a clustering algorithm, encompassing the following steps (for comprehensive details, please consult our Methods section):
 
 .. note ::
     If running the pipeline *outside* the container, make sure your *ksrates* :ref:`manual installation <manual_installation>` included the step downloading file ``original_angiosperm_sequences.tar.gz``.
