@@ -65,19 +65,21 @@ For simplicity, the deletion of most intermediate files can be automatically exe
 Note on OrthoMCL implementation
 ===============================
 
-OrthoMCL v1.4 was chosen over other tools (e.g. OrthoFinder) to be consistent with the software choice made in the original publication that generated the core-angiosperm gene families (Li et al., 2016). We however make use of an edited version, called `OrthoMCLight <https://github.com/VIB-PSB/OrthoMCLight>`__, where some optimizations have reduced memory requirement from 100 GB to 40 GB and the runtime from several days to a few hours. This was achieved by changing the following:
+OrthoMCL v1.4 was chosen over other tools (e.g. OrthoFinder) to be consistent with the software choice made in the original publication that generated the core-angiosperm gene families (Li et al., 2016). We however make use of an edited version, called `OrthoMCLight <https://github.com/VIB-PSB/OrthoMCLight>`__, where some optimizations have reduced memory and runtime. This was achieved by changing the following:
 
 - The ``blast_parse`` subroutine avoids loading the entire diamond table into memory and instead processes it line by line (since v1.0.0);
 - Multi-threading is supported in the MCL step (since v1.0.0);
 - The ortholog search collects the best hits of every gene in a single pass over the BPO file, instead of reading the file again for every species pair (since v1.1.0).
 
-Since *ksrates* v2.5.0, OrthoMCLight is run in mode 4, which accepts directly the parsed table (BPO) file and then runs MCL. The BPO file is made from diamond's output by the ``blast_parse`` subroutine of OrthoMCLight itself, so it has the same format as the one that mode 3 would make from a diamond table saved on disk. Up to v2.4.0, mode 3 was used, with the diamond table written to disk.
+Moreover, since *ksrates* v2.5.0:
 
-Since *ksrates* v2.5.0, diamond applies the 1e-5 e-value cutoff itself, so the BPO file can differ in a few hits whose e-value sits right at the cutoff. Up to v2.4.0, diamond reported hits up to its default e-value of 1e-3, and OrthoMCLight discarded those above 1e-5 while parsing the diamond table. In practice this makes a negligible difference to the orthogroups and none to the resulting reciprocally retained gene families.
+- OrthoMCLight is run in mode 4, which accepts directly the parsed table (BPO) file, saving ~21 GB of disk usage, and then runs MCL. The BPO file is made from diamond's output by the ``blast_parse`` subroutine of OrthoMCLight itself, so it has the same format as the one that mode 3 would make from a diamond table saved on disk. Up to v2.4.0, mode 3 was used, with the diamond table written to disk.
+- diamond applies the 1e-5 e-value cutoff itself, so the BPO file can differ in a few hits whose e-value sits right at the cutoff. Up to v2.4.0, diamond reported hits up to its default e-value of 1e-3, and OrthoMCLight discarded those above 1e-5 while parsing the diamond table. In practice this makes a negligible difference to the orthogroups and none to the resulting reciprocally retained gene families.
+- If the BPO file (or a diamond table) is found from an interrupted earlier run, it is reused instead of running diamond again.
 
-If the BPO file (or a diamond table) is found from an interrupted earlier run, it is reused instead of running diamond again. A parsed table generated in a previous *ksrates* run can also be provided through option ``--parsed-homology-table`` when running command ``paralogs-ks``. With the original OrthoMCL v1.4, mode 3 is used: it takes as input the diamond homology table, it parses it into the BPO format and finally runs MCL.
+As in earlier versions, a parsed table generated in a previous *ksrates* run can also be provided through option ``--parsed-homology-table`` when running command ``paralogs-ks``.
 
-*ksrates* installs a fixed OrthoMCLight release (currently v1.1.0) in its container. Compatibility with the original OrthoMCL v1.4 software is supported through the expert configuration file (``use_original_orthomcl_version``).
+*ksrates* installs a fixed OrthoMCLight release (currently v1.1.0) in its container. Compatibility with the original OrthoMCL v1.4 software is supported through the expert configuration file (``use_original_orthomcl_version``). In that case mode 3 is used: OrthoMCL takes as input the diamond homology table, parses it into the BPO format and finally runs MCL.
 
 
 Feedback
