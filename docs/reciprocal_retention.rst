@@ -34,17 +34,18 @@ In *ksrates*, we utilize the set of gene families spanning up to the top 2000th 
 .. warning::
     It follows that this method is not applicable to taxonomic groups other than plants. Furthermore, as the set of reciprocally retained gene families has been derived solely from angiosperms, its suitability for non-angiosperm plants might also be debated.
 
-The process of obtaining reciprocally retained gene families for the focal species involves reconstructing them from scratch using a clustering algorithm, encompassing the following steps (for comprehensive details, please consult our Methods section):
+The process of obtaining reciprocally retained gene families for the focal species involves reconstructing them from scratch using a clustering algorithm, OrthoMCLight (an optimized version of OrthoMCL v1.4, see :ref:`note_orthomcl_implementation`).
+The pipeline encompasses the following steps (for comprehensive details, please consult our publication):
 
-.. note ::
-    If running the pipeline *outside* the container, make sure your *ksrates* :ref:`manual installation <manual_installation>` included the step downloading file ``original_angiosperm_sequences.tar.gz``.
-
-#. **Homology search**: execute diamond on the merged sequences from the focal species' FASTA file and the FASTA files originally used for the 37 angiosperms in Li et al. (2016); its output is parsed on the fly into the "blast parse output" (BPO) format of OrthoMCL
-#. **Gene family clustering**: execute OrthoMCL on the BPO file
-#. **Matching gene families**: match the original top 2000 gene families in the ranking to the newly generated OrthoMCL families, based on shared gene IDs from the 37 angiosperms. Note that an original gene family may match multiple new gene families.
+#. **Homology search**: execute diamond on the merged sequences from the focal species' FASTA file and the FASTA files originally used for the 37 angiosperms in Li et al. (2016); its output is parsed on the fly into the "blast parse output" (BPO) format of OrthoMCLight
+#. **Gene family clustering**: execute OrthoMCLight on the BPO file
+#. **Matching gene families**: match the original top 2000 gene families in the ranking to the newly generated OrthoMCLight families, based on shared gene IDs from the 37 angiosperms. Note that an original gene family may match multiple new gene families.
 #. **Retaining good matches**: keep only the well-matched gene families, i.e. those introducing zero or few extra genes belonging to the 37 angiosperms;
 #. **Reconstructing gene families**: in case of multiple well-matched gene families, merge them to reconstruct the top gene family
 #. **Extracting focal species' genes**: discard all but the focal species' genes and retain only gene families including at least two focal genes, which is the minimum required for *K*:sub:`S` estimate
+
+.. note ::
+    If running the pipeline *outside* the container, make sure your *ksrates* :ref:`manual installation <manual_installation>` included the step downloading file ``original_angiosperm_sequences.tar.gz``.
 
 
 Runtime, memory and space usage
@@ -56,14 +57,17 @@ It is therefore recommended to check the space availability on disk in advance, 
 .. note::
     Users may want to initially run only the whole-paranome and anchor pairs analyses in order to obtain prompter results; the reciprocal retention analysis can be activated in a subsequent run by setting ``reciprocal_retention = yes`` in the *ksrates* configuration file.
 
-The diamond step, taking as input tens of angiosperm FASTA files (focal species plus 37 angiosperms), generates a table of about 21 GB. This table is not written to disk: diamond's output is passed directly to the parser of OrthoMCLight, which writes it as the "blast parse output" (BPO) file read by OrthoMCL (of similar size). The BPO file and the two index files OrthoMCL makes from it can be deleted once the reciprocal retention pipeline is completed. The file location for the ``example`` dataset is ``paralog_distributions/wgd_elaeis/reciprocal_retention/orthomcl/elaeis_original_37.bpo``.
+The diamond step, taking as input tens of angiosperm FASTA files (focal species plus 37 angiosperms), generates a table of about 21 GB. This table is not written to disk: diamond's output is passed directly to the parser of OrthoMCLight, which writes it as the "blast parse output" (BPO) file (of similar size). The BPO file and the two index files OrthoMCLight makes from it can be deleted once the reciprocal retention pipeline is completed. The file location for the ``example`` dataset is ``paralog_distributions/wgd_elaeis/reciprocal_retention/orthomcl/elaeis_original_37.bpo``.
 
-With the original OrthoMCL v1.4 (``use_original_orthomcl_version = yes``), the diamond table is instead written to disk (``elaeis_original_37.dmd.tsv``) and OrthoMCL parses it into a second file of the same size within the ``tmp`` subdirectory of its working directory (e.g. ``May_16/tmp/all.bpo``).
+If running the original OrthoMCL v1.4 (``use_original_orthomcl_version = yes`` in the expert configuration file), the diamond table is instead written to disk (``elaeis_original_37.dmd.tsv``) and OrthoMCL parses it into a second file of the same size within the ``tmp`` subdirectory of its working directory (e.g. ``May_16/tmp/all.bpo``).
 
-For simplicity, the deletion of most intermediate files can be automatically executed by setting ``remove_reciprocal_retention_orthomcl_files = yes`` in the expert configuration file (off by default). The OrthoMCL orthogroups (``<species>_original_37.orthomcl.out``), the table of the matched/reconstructed gene families and the OrthoMCL parameter logs are instead kept for inspection and to allow follow-up analyses to run with another set of reciprocally retained gene families (i.e. *num_reciprocally_retained_gfs*) without repeating the expensive OrthoMCL step.
+For simplicity, the deletion of most intermediate files can be automatically executed by setting ``remove_reciprocal_retention_orthomcl_files = yes`` in the expert configuration file (off by default). The OrthoMCLight orthogroups (``<species>_original_37.orthomcl.out``), the table of the matched/reconstructed gene families and the OrthoMCLight parameter logs are instead kept for inspection and to allow follow-up analyses to run with another set of reciprocally retained gene families (i.e. ``num_reciprocally_retained_gfs``) without repeating the expensive OrthoMCLight step.
 
-Note on OrthoMCL implementation
-===============================
+
+.. _`note_orthomcl_implementation`:
+
+Note on OrthoMCLight implementation
+===================================
 
 OrthoMCL v1.4 was chosen over other tools (e.g. OrthoFinder) to be consistent with the software choice made in the original publication that generated the core-angiosperm gene families (Li et al., 2016). We however make use of an edited version, called `OrthoMCLight <https://github.com/VIB-PSB/OrthoMCLight>`__, where some optimizations have reduced memory and runtime. This was achieved by changing the following:
 
